@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Seguidores</title>
+    <link rel="icon" href="../icones/32.png" />
+    <link rel="stylesheet" href="estilo.css" />
+  </head>
+  <body>
+    <aside class="lateral">
+      <div class="marca"><img src="../icones/48.png" alt="" width="28" height="28" /> Seguidores</div>
+      <nav id="nav" aria-label="Listas"></nav>
+      <div class="lateral-pe">
+        <button id="conexao" class="conexao" type="button">
+          <span class="ponto"></span><span id="conexao-texto">Procurando o Instagram…</span>
+        </button>
+        <button id="abrir-limpar" class="nav-item" type="button">Limpar dados</button>
+        <button id="abrir-ajustes" class="nav-item" type="button">Ajustes</button>
+      </div>
+    </aside>
+
+    <main>
+      <header class="topo">
+        <div>
+          <h1 id="titulo"></h1>
+          <p id="descricao" class="suave"></p>
+        </div>
+        <div class="topo-acao">
+          <button id="mapear" class="botao principal" type="button">Mapear agora</button>
+          <small id="atualizado" class="suave"></small>
+        </div>
+      </header>
+
+      <section id="balanco" class="balanco" aria-label="Resumo das relações" hidden></section>
+
+      <div id="aviso" class="aviso" role="alert" hidden>
+        <span id="aviso-texto"></span>
+        <button id="aviso-acao" class="botao pequeno" type="button" hidden></button>
+        <button id="aviso-fechar" class="botao fantasma pequeno" type="button">Fechar</button>
+      </div>
+
+      <div id="ferramentas" class="ferramentas">
+        <input id="busca" type="search" placeholder="Buscar por @ ou nome" aria-label="Buscar por @ ou nome" />
+        <select id="filtro" aria-label="Adicionar filtro"></select>
+        <select id="ordem" aria-label="Ordenar">
+          <option value="original">Ordem do Instagram</option>
+          <option value="usuario">Por @</option>
+          <option value="nome">Por nome</option>
+        </select>
+        <button id="exportar" class="botao" type="button">Exportar CSV</button>
+        <div id="etiquetas" class="etiquetas" role="group" aria-label="Filtros ativos" hidden></div>
+      </div>
+
+      <div id="selecao" class="selecao">
+        <label><input id="todos" type="checkbox" /> <span id="selecao-texto"></span></label>
+        <div id="selecao-acoes" class="selecao-acoes"></div>
+      </div>
+
+      <div id="lista"></div>
+      <div id="sentinela"></div>
+    </main>
+
+    <section id="operacao" class="operacao" aria-label="Operação" hidden>
+      <div class="operacao-linha">
+        <strong id="op-titulo"></strong>
+        <span id="op-detalhe" class="suave" role="status"></span>
+        <span class="espaco"></span>
+        <button id="op-retomar" class="botao pequeno" type="button">Retomar</button>
+        <button id="op-registro" class="botao fantasma pequeno" type="button">Registro</button>
+        <button id="op-parar" class="botao perigo pequeno" type="button">Parar</button>
+        <button id="op-fechar" class="botao fantasma pequeno" type="button">Fechar</button>
+      </div>
+      <div id="op-barra" class="barra"><span></span></div>
+    </section>
+
+    <dialog id="confirmar">
+      <form method="dialog">
+        <h2 id="c-titulo"></h2>
+        <p id="c-texto"></p>
+        <p id="c-nota" class="suave"></p>
+        <div class="dialogo-pe">
+          <button class="botao" value="nao" autofocus>Cancelar</button>
+          <button id="c-sim" class="botao" value="sim"></button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="ajustes">
+      <form method="dialog">
+        <h2>Ajustes</h2>
+        <label class="campo">
+          <span>Máximo de contas por lote<small>0 remove o limite.</small></span>
+          <input id="a-limite" type="number" min="0" step="5" />
+        </label>
+        <label class="campo">
+          <span>Aparência</span>
+          <select id="a-tema">
+            <option value="auto">Igual ao sistema</option>
+            <option value="claro">Clara</option>
+            <option value="escuro">Escura</option>
+          </select>
+        </label>
+        <div class="campo">
+          <span>Export oficial<small>Só consulta: selecione followers_1.json e following.json.</small></span>
+          <button id="a-importar" class="botao pequeno" type="button">Abrir arquivos</button>
+          <input id="a-arquivos" type="file" accept=".json,application/json" multiple hidden />
+        </div>
+        <details>
+          <summary>Avançado</summary>
+          <p class="suave">Aprendido com o site: <span id="a-receitas"></span></p>
+          <p class="suave">
+            O Instagram troca estes códigos de tempos em tempos. Se uma ação parar de funcionar,
+            faça-a à mão no site com o DevTools aberto e copie o <code>doc_id</code> da chamada
+            <code>graphql</code>. Vazio usa o padrão.
+          </p>
+          <label class="campo">
+            <span>doc_id de deixar de seguir</span>
+            <input id="a-doc-unfollow" inputmode="numeric" pattern="\d*" placeholder="27789106940691111" />
+          </label>
+          <label class="campo">
+            <span>doc_id de seguir</span>
+            <input id="a-doc-follow" inputmode="numeric" pattern="\d*" placeholder="automático" />
+          </label>
+        </details>
+        <div class="dialogo-pe">
+          <button class="botao" value="nao" formnovalidate>Cancelar</button>
+          <button class="botao principal" value="salvar">Salvar</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="limpar">
+      <form method="dialog">
+        <h2>Limpar dados</h2>
+        <p class="suave">Apaga só o que está guardado na extensão. Nada muda no Instagram.</p>
+        <div class="opcoes">
+          <label><input type="checkbox" value="listas" /><span>Listas e contagens<small>O próximo mapeamento começa do zero e demora mais. Inclui o que faltou de um lote.</small></span></label>
+          <label><input type="checkbox" value="registro" /><span>Registro técnico</span></label>
+          <label><input type="checkbox" value="mudancas" /><span>Histórico de mudanças<small>Zera “Deixaram de me seguir” e “Novos seguidores”.</small></span></label>
+          <label><input type="checkbox" value="feitas" /><span>Ações feitas</span></label>
+          <label><input type="checkbox" value="protegidos" /><span>Protegidos<small>Essas contas voltam a poder entrar em lotes.</small></span></label>
+        </div>
+        <div class="dialogo-pe">
+          <button class="botao" value="nao">Cancelar</button>
+          <button id="l-so" class="botao perigo" value="limpar">Só limpar</button>
+          <button id="l-mapear" class="botao principal" value="mapear">Limpar e mapear</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="registro" class="largo">
+      <h2>Registro técnico</h2>
+      <pre id="r-texto" tabindex="0"></pre>
+      <form method="dialog" class="dialogo-pe">
+        <button id="r-limpar" class="botao perigo" type="button">Limpar registro</button>
+        <button id="r-copiar" class="botao" type="button">Copiar</button>
+        <button class="botao principal">Fechar</button>
+      </form>
+    </dialog>
+
+    <script type="module" src="js/principal.js"></script>
+  </body>
+</html>

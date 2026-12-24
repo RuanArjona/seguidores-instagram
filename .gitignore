@@ -1,0 +1,9 @@
+node_modules/
+*.log
+.DS_Store
+Thumbs.db
+
+# Export oficial e CSV: contêm dados pessoais
+followers*.json
+following*.json
+*.csv

@@ -1,0 +1,368 @@
+{
+  "unfollow": [
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/graphql",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-FB-Friendly-Name": "usePolarisUnfollowMutation",
+        "X-FB-LSD": "lsdX"
+      },
+      "credentials": "include",
+      "corpo": "av=17841400000000001&__d=www&__user=0&__a=1&__req=1&dpr=1&__ccg=EXCELLENT&__rev=1099999999&__comet_req=7&fb_dtsg=tok%3A123%3Aabc&jazoest=2894&lsd=lsdX&__spin_r=1099999999&__spin_b=trunk&__spin_t=T&fb_api_caller_class=RelayModern&fb_api_req_friendly_name=usePolarisUnfollowMutation&server_timestamps=true&variables=%7B%22target_user_id%22%3A%2210%22%2C%22container_module%22%3A%22profile%22%2C%22nav_chain%22%3A%22%22%7D&doc_id=27789106940691111"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    }
+  ],
+  "unfollowReserva": [
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/graphql",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-FB-Friendly-Name": "usePolarisUnfollowMutation",
+        "X-FB-LSD": "lsdX"
+      },
+      "credentials": "include",
+      "corpo": "av=17841400000000001&__d=www&__user=0&__a=1&__req=1&dpr=1&__ccg=EXCELLENT&__rev=1099999999&__comet_req=7&fb_dtsg=tok%3A123%3Aabc&jazoest=2894&lsd=lsdX&__spin_r=1099999999&__spin_b=trunk&__spin_t=T&fb_api_caller_class=RelayModern&fb_api_req_friendly_name=usePolarisUnfollowMutation&server_timestamps=true&variables=%7B%22target_user_id%22%3A%2210%22%2C%22container_module%22%3A%22profile%22%2C%22nav_chain%22%3A%22%22%7D&doc_id=27789106940691111"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/v1/friendships/destroy/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "129477",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "credentials": "include",
+      "corpo": "user_id=10&container_module=profile&nav_chain=&radio_type=wifi-none"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/v1/web/friendships/10/unfollow/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "129477",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "credentials": "include",
+      "corpo": ""
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    }
+  ],
+  "follow": [
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/v1/friendships/create/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "1099999999",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-FB-LSD": "lsdX"
+      },
+      "credentials": "include",
+      "corpo": "container_module=profile&nav_chain=PolarisProfilePostsTabRoot%3AprofilePage%3A1%3Avia_cold_start&user_id=10&jazoest=2894&fb_dtsg=tok%3A123%3Aabc"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/v1/friendships/create/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "129477",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "credentials": "include",
+      "corpo": "user_id=10&container_module=profile&nav_chain=&radio_type=wifi-none"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/v1/web/friendships/10/follow/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "129477",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded"
+      },
+      "credentials": "include",
+      "corpo": ""
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    }
+  ],
+  "removeFollower": [
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    },
+    {
+      "metodo": "POST",
+      "url": "https://www.instagram.com/api/v1/friendships/remove_follower/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "1099999999",
+        "Accept": "*/*",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-FB-LSD": "lsdX"
+      },
+      "credentials": "include",
+      "corpo": "container_module=self_followers&nav_chain=PolarisProfilePostsTabRoot%3AprofilePage%3A1%3Avia_cold_start&user_id=10&jazoest=2894&fb_dtsg=tok%3A123%3Aabc"
+    },
+    {
+      "metodo": "GET",
+      "url": "https://www.instagram.com/api/v1/friendships/show/10/",
+      "headers": {
+        "X-Requested-With": "XMLHttpRequest",
+        "X-CSRFToken": "csrf",
+        "X-IG-App-ID": "936619743392459",
+        "X-ASBD-ID": "359341",
+        "X-IG-WWW-Claim": "0",
+        "X-Instagram-AJAX": "abcdef",
+        "Accept": "*/*"
+      },
+      "credentials": "include"
+    }
+  ]
+}
