@@ -11,6 +11,17 @@ chrome.action.onClicked.addListener(async () => {
   await chrome.tabs.create({ url: chrome.runtime.getURL("app/index.html") });
 });
 
+// Andamento no ícone, para acompanhar a fila com o painel fechado: quantas
+// contas faltam, ou "!" se ela parou por um problema.
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.tipo !== "selo") return;
+  const { faltam, problema } = msg;
+  const texto = problema ? "!" : faltam > 999 ? `${Math.floor(faltam / 1000)}k` : String(faltam || "");
+  void chrome.action.setBadgeText({ text: texto });
+  void chrome.action.setBadgeTextColor({ color: "#21222c" });
+  void chrome.action.setBadgeBackgroundColor({ color: problema ? "#ff6e6e" : "#bd93f9" });
+});
+
 // Aprende com o site: quando a pessoa segue, deixa de seguir ou remove alguém à
 // mão, guarda o formato da requisição para os lotes usarem o mesmo.
 chrome.webRequest.onBeforeRequest.addListener(

@@ -7,6 +7,9 @@
  *   snapshot           último mapeamento completo
  *   historico:<conta>  diferenças entre mapeamentos
  *   acoes:<conta>      ações executadas
+ *   uso:<conta>        horários das ações das últimas 24 horas, para os limites
+ *   pendentes:<conta>  solicitações para seguir ainda não aceitas
+ *   bloqueio:<conta>   quando o Instagram bloqueou um lote pela última vez
  */
 (function () {
   "use strict";
@@ -29,7 +32,10 @@
     unfollow: "deixar de seguir",
     removeFollower: "remover seguidor",
     follow: "seguir",
+    cancelRequest: "cancelar solicitação",
   };
+  const HORA = 3600000;
+  const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
   // Lento de propósito, para não disparar bloqueio.
   const CONFIG_PADRAO = {
@@ -38,12 +44,16 @@
     maxDelay: 11000,
     restEvery: 15,
     restFor: 90000,
+    porHora: 0, // 0 = sem limite
+    porDia: 0,
+    travar: false, // depois de um bloqueio, recusa lotes por 48 horas
   };
 
   let op = null; // operação em andamento nesta aba
   let cancelado = false;
   let acordar = null; // interrompe a pausa atual ao cancelar
   let log = [];
+  let alvos = new Map(); // dados completos das contas do lote, pelo @
   let receitas = {}; // formatos aprendidos com o site (ver aprender.js)
   let semConsulta = false; // o Instagram recusou friendships/show neste lote
 
@@ -92,7 +102,10 @@
     if (msg.tipo === "agir") {
       op.acao = msg.acao;
       op.proximaEm = null;
-      op.itens = msg.alvos.map((alvo) => ({ ...alvo, estado: "pendente", nota: null }));
+      op.espera = null; // "hora" ou "dia" enquanto aguarda o limite
+      // `op` é regravado a cada passo: em filas de milhares, só o essencial vai nele.
+      alvos = new Map(msg.alvos.map((alvo) => [alvo.username, alvo]));
+      op.itens = msg.alvos.map(({ id, username }) => ({ id, username, estado: "pendente", nota: null }));
     }
     void executar(msg);
     return { ok: true };
@@ -109,6 +122,7 @@
       encerrar("erro", IG.describeError(error));
     }
     if (op.estado === "rodando") encerrar("concluida", op.mensagem);
+    if (op.tipo === "agir") avisarIcone({ faltam: 0, problema: op.estado === "erro" });
     op.fim = Date.now();
     try {
       await publicar();
@@ -256,7 +270,7 @@
       const naoVistas = conhecidas.filter((p) => !pessoas.has(p.id || p.username));
       if (naoVistas.length && naoVistas.length <= esperado - pessoas.size) {
         for (const p of naoVistas) pessoas.set(p.id || p.username, p);
-        registrar(`${rotulo}: ${naoVistas.length} recuperada(s) do mapeamento anterior.`, "ok");
+        registrar(`${rotulo}: ${plural(naoVistas.length, "conta recuperada", "contas recuperadas")} do mapeamento anterior.`, "ok");
       }
       // As últimas poucas quase nunca aparecem; insistir custa uma leitura inteira por conta.
       if (esperado - pessoas.size <= Math.ceil(esperado * TOLERANCIA)) break;
@@ -317,26 +331,60 @@
       if (docId && IG.GRAPHQL_MUTATIONS[nome]) IG.GRAPHQL_MUTATIONS[nome].docId = docId;
     }
 
-    registrar(`Iniciando "${ROTULOS[acao]}" em ${itens.length} conta(s).`);
+    if (cfg.travar) {
+      const bloqueio = await ler(`bloqueio:${op.conta}`);
+      const libera = bloqueio ? bloqueio.em + 48 * HORA : 0;
+      if (libera > Date.now()) {
+        const texto = `O Instagram bloqueou ações nesta conta. No modo cuidadoso, elas voltam em ${new Date(libera).toLocaleString("pt-BR")}.`;
+        registrar(texto, "aviso");
+        encerrar("erro", texto);
+        return;
+      }
+    }
+
+    registrar(`Iniciando "${ROTULOS[acao]}" em ${plural(itens.length, "conta", "contas")}.`);
     let falhasSilenciosas = 0;
+    let errosSeguidos = 0;
     let incertasSeguidas = 0;
     receitas = (await ler("receitas")) ?? {};
     semConsulta = false;
+    // Grava já: depois disso só conta no limite o que de fato foi pedido ao Instagram.
+    await gravar({ [`uso:${op.conta}`]: await lerUsos() });
 
     for (let i = 0; i < itens.length; i += 1) {
       if (cancelado || !contextoVivo()) break;
 
+      await esperarVez(cfg);
+      if (cancelado || !contextoVivo()) break;
+      // A fila pode durar horas: a pessoa pode ter trocado de conta nesse tempo.
+      if (IG.readCookie("ds_user_id") !== op.conta) {
+        const texto = "Fila parada: o Instagram não está mais logado na conta em que ela começou.";
+        registrar(texto, "erro");
+        encerrar("erro", texto);
+        return;
+      }
+
       const item = itens[i];
       const prefixo = `(${i + 1}/${itens.length}) @${item.username}`;
+      if ((acao === "unfollow" || acao === "removeFollower") && (await estaProtegida(item))) {
+        item.estado = "pulado";
+        item.nota = "protegida depois do início";
+        registrar(`${prefixo}: pulada, está protegida.`);
+        continue;
+      }
       item.estado = "rodando";
       op.proximaEm = null;
       await publicar();
+      avisarIcone({ faltam: itens.length - i });
 
+      let contou = true;
       try {
         const resultado = await agirEm(acao, item, prefixo, cfg);
         item.estado = resultado.estado;
         item.nota = resultado.nota ?? null;
+        contou = !resultado.semAcao;
         falhasSilenciosas = resultado.ignorada ? falhasSilenciosas + 1 : 0;
+        errosSeguidos = resultado.erro ? errosSeguidos + 1 : 0;
         incertasSeguidas = resultado.estado === "incerto" ? incertasSeguidas + 1 : 0;
       } catch (error) {
         item.estado = "falhou";
@@ -344,17 +392,28 @@
         registrar(`${prefixo}: interrompido → ${item.nota}`, "erro");
         if (IG.isFatal(error)) {
           await anotarAcao(acao, item);
+          if (error.message !== "SESSAO") {
+            await gravar({ [`bloqueio:${op.conta}`]: { em: Date.now(), motivo: item.nota } });
+          }
           encerrar("erro", `Lote parado: ${item.nota}`);
           return;
         }
       }
-      await anotarAcao(acao, item);
+      await anotarAcao(acao, item, contou);
 
       // Duas seguidas aceitas e ignoradas = bloqueio silencioso. Insistir piora.
       if (falhasSilenciosas >= 2) {
         const texto =
           "Lote parado: duas contas seguidas responderam ok sem mudar de estado. " +
-          "É um bloqueio silencioso do Instagram. Espere algumas horas.";
+          "Pode ser um bloqueio silencioso do Instagram. Espere pelo menos 48 horas.";
+        registrar(texto, "erro");
+        encerrar("erro", texto);
+        return;
+      }
+
+      // Pedido recusado por outro motivo: em geral, o site mudou o formato da ação.
+      if (errosSeguidos >= 2) {
+        const texto = `Lote parado: duas contas seguidas falharam. Último erro: ${item.nota}.`;
         registrar(texto, "erro");
         encerrar("erro", texto);
         return;
@@ -364,7 +423,7 @@
       if (incertasSeguidas >= 2) {
         const texto =
           "Lote parado: o Instagram não está confirmando as ações. " +
-          "Espere algumas horas e faça um novo mapeamento antes de continuar.";
+          "Faça um novo mapeamento para conferir o resultado antes de continuar.";
         registrar(texto, "erro");
         encerrar("erro", texto);
         return;
@@ -382,11 +441,12 @@
 
     op.proximaEm = null;
     const conta = (estado) => itens.filter((item) => item.estado === estado).length;
-    const partes = [`${conta("ok")} confirmada(s)`];
-    if (conta("falhou")) partes.push(`${conta("falhou")} falha(s)`);
-    if (conta("incerto")) partes.push(`${conta("incerto")} não verificada(s)`);
+    const partes = [plural(conta("ok"), "confirmada", "confirmadas")];
+    if (conta("falhou")) partes.push(plural(conta("falhou"), "falha", "falhas"));
+    if (conta("incerto")) partes.push(`${conta("incerto")} sem confirmação`);
+    if (conta("pulado")) partes.push(plural(conta("pulado"), "pulada", "puladas"));
     if (conta("pendente")) {
-      partes.push(`${conta("pendente")} não processada(s)`);
+      partes.push(plural(conta("pendente"), "não processada", "não processadas"));
       encerrar("cancelada", `Lote interrompido: ${partes.join(", ")}.`);
     } else {
       encerrar("concluida", `Lote concluído: ${partes.join(", ")}.`);
@@ -394,29 +454,88 @@
     registrar(op.mensagem, conta("falhou") ? "aviso" : "ok");
   }
 
+  /** Quando a próxima ação cabe nos limites. A mesma conta do painel, em modelo.js. */
+  function liberadoEm(usos, cfg, agora) {
+    let livre = { em: agora, motivo: null };
+    for (const [motivo, limite, janela] of [
+      ["hora", cfg.porHora, HORA],
+      ["dia", cfg.porDia, 24 * HORA],
+    ]) {
+      const recentes = usos.filter((em) => em > agora - janela);
+      if (!limite || recentes.length < limite) continue;
+      const em = recentes[recentes.length - limite] + janela;
+      if (em > livre.em) livre = { em, motivo };
+    }
+    return livre;
+  }
+
+  async function esperarVez(cfg) {
+    while (!cancelado && contextoVivo()) {
+      const { em, motivo } = liberadoEm(await lerUsos(), cfg, Date.now());
+      if (!motivo) break;
+      if (op.proximaEm !== em || op.espera !== motivo) {
+        op.proximaEm = em;
+        op.espera = motivo;
+        const limite = motivo === "hora" ? `${cfg.porHora} por hora` : `${cfg.porDia} por dia`;
+        registrar(`Limite de ${limite} atingido. Continua às ${new Date(em).toLocaleString("pt-BR")}.`);
+        await publicar();
+      }
+      // Em pedaços: se o computador dormir, um timer longo atrasaria junto.
+      await pausa(Math.min(em - Date.now(), 30000));
+    }
+    op.espera = null;
+  }
+
+  async function lerUsos() {
+    const usos = await ler(`uso:${op.conta}`);
+    if (usos) return usos;
+    const acoes = (await ler(`acoes:${op.conta}`)) ?? [];
+    return acoes.map((a) => a.em).filter((em) => em > Date.now() - 24 * HORA);
+  }
+
+  async function estaProtegida(item) {
+    const protegidos = (await ler("protegidos")) ?? {};
+    return Boolean(protegidos[item.id || item.username]);
+  }
+
   /**
    * Lê o estado, tenta cada variante da requisição e só considera feito quando
    * o estado real mudou.
    */
   async function agirEm(acao, item, prefixo, cfg) {
-    const id = item.id || (await IG.resolveUserId(item.username));
+    const cancelar = acao === "cancelRequest";
+    const id =
+      item.id ||
+      (cancelar ? await idPeloPerfil(item.username) : await IG.resolveUserId(item.username));
     if (!id) throw new Error("não consegui resolver o ID da conta");
     item.id = id;
+    const regra = cancelar ? "unfollow" : acao; // o Instagram usa o mesmo pedido para os dois
 
     if (!semConsulta) {
       try {
         const antes = await IG.friendshipState(id);
         registrar(`${prefixo}: antes → ${IG.describeState(antes)}`);
-        if (IG.alreadyDone(acao, antes)) {
+        if (cancelar && antes.following) return await jaAceita(item, prefixo);
+        if (IG.alreadyDone(regra, antes)) {
           registrar(`${prefixo}: já estava no estado desejado.`, "ok");
           await atualizarSnapshot(acao, item, antes);
-          return { estado: "ok", nota: "já estava assim" };
+          return { estado: "ok", nota: "já estava assim", semAcao: true };
         }
       } catch (error) {
         registrar(`${prefixo}: não consegui ler o estado antes (${IG.describeError(error)})`, "aviso");
         if (IG.isFatal(error)) throw error;
         semConsulta = true;
         registrar("Consulta recusada: neste lote, a confirmação virá da resposta de cada ação.", "aviso");
+      }
+    }
+
+    // Cancelar uma solicitação já aceita seria deixar de seguir a pessoa.
+    if (cancelar && semConsulta) {
+      const atual = await estadoPelaLista(acao, item, cfg, prefixo);
+      if (atual?.following) return await jaAceita(item, prefixo);
+      if (!atual) {
+        registrar(`${prefixo}: não deu para saber se já foi aceita; nada foi enviado.`, "aviso");
+        return { estado: "incerto", nota: "não deu para saber se já foi aceita; nada foi enviado", semAcao: true };
       }
     }
 
@@ -445,12 +564,13 @@
         continue;
       }
 
-      let conferido = semConsulta ? { estado: null, ok: false } : await conferir(acao, id, cfg);
+      let conferido = semConsulta ? { estado: null, ok: false } : await conferir(regra, id, cfg);
       if (!conferido.estado) {
         semConsulta = true;
         const estado =
-          estadoNaResposta(corpo, acao) ?? (await estadoPelaLista(acao, item, cfg, prefixo));
-        conferido = { estado, ok: Boolean(estado) && IG.succeeded(acao, estado) };
+          estadoNaResposta(corpo, acao) ??
+          (cancelar ? null : await estadoPelaLista(acao, item, cfg, prefixo));
+        conferido = { estado, ok: Boolean(estado) && IG.succeeded(regra, estado) };
       }
       depois = conferido.estado;
       if (conferido.ok) {
@@ -471,16 +591,45 @@
       );
     }
 
-    let nota = ultimoErro ? IG.describeError(ultimoErro) : "o Instagram aceitou, mas não aplicou";
-    if (acao !== "unfollow" && !receitas[acao]) {
+    // `depois` só existe se algum pedido foi aceito; sem ele, todos deram erro.
+    let nota = depois ? "o Instagram aceitou, mas não aplicou" : IG.describeError(ultimoErro);
+    if ((acao === "follow" || acao === "removeFollower") && !receitas[acao]) {
       nota += `. Faça "${ROTULOS[acao]}" uma vez à mão no site para a extensão aprender`;
     }
-    registrar(`${prefixo}: FALHOU após ${tentativas.length} tentativa(s). ${nota}`, "erro");
-    return { estado: "falhou", nota, ignorada: true };
+    registrar(`${prefixo}: FALHOU após ${plural(tentativas.length, "tentativa", "tentativas")}. ${nota}`, "erro");
+    return { estado: "falhou", nota, ignorada: Boolean(depois), erro: !depois };
+  }
+
+  async function jaAceita(item, prefixo) {
+    registrar(`${prefixo}: a solicitação já foi aceita. Nada foi feito.`, "ok");
+    await tirarPendente(item);
+    return { estado: "pulado", nota: "já foi aceita, você segue a conta", semAcao: true };
+  }
+
+  /** O export oficial não traz o ID, e a rota de busca por @ foi desativada: lê a página do perfil. */
+  async function idPeloPerfil(username) {
+    if (!/^[a-z0-9._]+$/i.test(username)) return null;
+    const resposta = await fetch(`/${username}/`, { credentials: "include", headers: { Accept: "text/html" } });
+    const caminho = resposta.url ? new URL(resposta.url).pathname : "";
+    if (caminho.startsWith("/accounts/login") || resposta.status === 401) throw new Error("SESSAO");
+    if (resposta.status === 429 || caminho === "/") throw new Error("LIMITE");
+    if (resposta.status === 404) throw new Error("perfil não encontrado");
+    if (!resposta.ok) throw new Error(`HTTP ${resposta.status} ao abrir o perfil`);
+    const html = await resposta.text();
+    // Só vale o ID colado ao @: a página traz também IDs de outras pessoas.
+    const nome = username.replaceAll(".", "\\.");
+    const achado =
+      html.match(new RegExp(`"(?:pk|pk_id|id)":"(\\d+)","username":"${nome}"`, "i")) ||
+      html.match(new RegExp(`"username":"${nome}","(?:pk|pk_id|id)":"(\\d+)"`, "i"));
+    if (!achado) throw new Error("não encontrei o ID na página do perfil");
+    return achado[1];
   }
 
   /** Deixar de seguir já funciona: o aprendido entra só como reserva. Nas demais, vem primeiro. */
   function tentativasPara(acao, id) {
+    if (acao === "cancelRequest") {
+      return [formatoAtual(acao, id), IG.graphqlAttempt("unfollow", id)].filter(Boolean);
+    }
     const originais = IG.attemptsFor(acao, id);
     const aprendida = receitas[acao] ? montarReceita(receitas[acao], id) : null;
     const lista =
@@ -492,18 +641,17 @@
 
   /**
    * Formato que o site usa hoje nas rotas REST: tokens no corpo e X-ASBD-ID atual.
-   * Referência: github.com/h3ct0rjs/follower-remover e davidarroyo1234/InstagramUnfollowers.
    */
   function formatoAtual(acao, id) {
     const { fbDtsg, lsd, rev, asbd } = IG.pageTokens();
     if (!fbDtsg) return null;
-    const rota = acao === "follow" ? "create" : "remove_follower";
+    const rota = { follow: "create", cancelRequest: "destroy" }[acao] ?? "remove_follower";
     return {
       label: `friendships/${rota} (formato atual)`,
       path: `/api/v1/friendships/${rota}/${id}/`,
       headers: { "X-ASBD-ID": asbd, "X-Instagram-AJAX": rev, "X-FB-LSD": lsd || "" },
       body: new URLSearchParams({
-        container_module: acao === "follow" ? "profile" : "self_followers",
+        container_module: acao === "removeFollower" ? "self_followers" : "profile",
         nav_chain: "PolarisProfilePostsTabRoot:profilePage:1:via_cold_start",
         user_id: id,
         jazoest: IG.jazoest(fbDtsg),
@@ -543,6 +691,7 @@
       Object.values(corpo?.data ?? {}).find((v) => v?.friendship_status)?.friendship_status;
     const campo = acao === "removeFollower" ? "followed_by" : "following";
     if (typeof status?.[campo] !== "boolean") return null;
+    if (acao === "cancelRequest" && typeof status.outgoing_request !== "boolean") return null;
     return {
       following: status.following,
       followedBy: status.followed_by,
@@ -607,6 +756,8 @@
   }
 
   async function atualizarSnapshot(acao, item, estado) {
+    if (acao === "cancelRequest") return tirarPendente(item);
+    if (acao === "follow" && !estado.following) return anotarPendente(item);
     const snapshot = await ler("snapshot");
     if (snapshot?.conta !== op.conta) return;
     const mesma = (p) => p.id === item.id || p.username === item.username;
@@ -615,17 +766,34 @@
     else if (acao === "removeFollower") {
       snapshot.seguidores = snapshot.seguidores.filter((p) => !mesma(p));
     } else if (estado.following && !snapshot.seguindo.some(mesma)) {
-      const { estado: _estado, nota: _nota, ...pessoa } = item;
-      snapshot.seguindo.push(pessoa);
+      snapshot.seguindo.push(pessoaDe(item));
     }
     await gravar({ snapshot });
   }
 
-  async function anotarAcao(acao, item) {
+  const pessoaDe = ({ id, username }) => ({ ...alvos.get(username), id, username });
+
+  async function anotarPendente(item) {
+    const chave = `pendentes:${op.conta}`;
+    const outros = ((await ler(chave)) ?? []).filter((p) => p.username !== item.username);
+    await gravar({ [chave]: [{ ...pessoaDe(item), desde: Date.now() }, ...outros] });
+  }
+
+  async function tirarPendente(item) {
+    const chave = `pendentes:${op.conta}`;
+    const lista = (await ler(chave)) ?? [];
+    await gravar({ [chave]: lista.filter((p) => p.username !== item.username) });
+  }
+
+  async function anotarAcao(acao, item, contou = true) {
+    if (contou) {
+      const recentes = (await lerUsos()).filter((em) => em > Date.now() - 24 * HORA);
+      await gravar({ [`uso:${op.conta}`]: [...recentes, Date.now()] });
+    }
     const chave = `acoes:${op.conta}`;
     const acoes = (await ler(chave)) ?? [];
-    const { estado, nota, ...pessoa } = item;
-    acoes.push({ em: Date.now(), acao, pessoa, estado, nota });
+    const { estado, nota } = item;
+    acoes.push({ em: Date.now(), acao, pessoa: pessoaDe(item), estado, nota });
     await gravar({ [chave]: acoes.slice(-MAX_ACOES) });
   }
 
@@ -635,6 +803,14 @@
     log.push({ em: Date.now(), texto, tom });
     log = log.slice(-MAX_LOG);
     gravar({ log }).catch(() => {});
+  }
+
+  function avisarIcone(dados) {
+    try {
+      chrome.runtime.sendMessage({ tipo: "selo", ...dados }).catch(() => {});
+    } catch (_) {
+      /* extensão recarregada no meio */
+    }
   }
 
   function publicar() {

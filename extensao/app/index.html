@@ -9,30 +9,49 @@
   </head>
   <body>
     <aside class="lateral">
-      <div class="marca"><img src="../icones/48.png" alt="" width="28" height="28" /> Seguidores</div>
+      <div class="marca">
+        <svg class="simbolo" viewBox="0 0 48 48" aria-hidden="true">
+          <path class="traco eles" d="M23 24h8.5a7.5 7.5 0 0 1 0 15H13m6.5-6.5L13 39l6.5 6.5" />
+          <path class="traco eu" d="M25 24h-8.5a7.5 7.5 0 0 1 0-15H35m-6.5-6.5L35 9l-6.5 6.5" />
+        </svg>
+        Seguidores
+      </div>
       <nav id="nav" aria-label="Listas"></nav>
       <div class="lateral-pe">
         <button id="conexao" class="conexao" type="button">
           <span class="ponto"></span><span id="conexao-texto">Procurando o Instagram…</span>
         </button>
-        <button id="abrir-limpar" class="nav-item" type="button">Limpar dados</button>
-        <button id="abrir-ajustes" class="nav-item" type="button">Ajustes</button>
+        <button id="abrir-limpar" class="nav-item" type="button">
+          <svg class="glifo" viewBox="0 0 26 16" aria-hidden="true"><path class="traco neutro" d="M7 4h12M11 4V2h4v2M8.5 4l.8 10h7.4l.8-10" /></svg>
+          <span class="nav-texto">Limpar dados</span>
+        </button>
+        <button id="abrir-ajustes" class="nav-item" type="button">
+          <svg class="glifo" viewBox="0 0 26 16" aria-hidden="true"><path class="traco neutro" d="M6 4.5h6m4 0h4M6 11.5h2m4 0h8M14 2.5v4M10 9.5v4" /></svg>
+          <span class="nav-texto">Ajustes</span><span id="modo-atual" class="modo-atual"></span>
+        </button>
       </div>
     </aside>
 
     <main>
       <header class="topo">
-        <div>
+        <div class="topo-texto">
           <h1 id="titulo"></h1>
           <p id="descricao" class="suave"></p>
+          <div class="topo-acao">
+            <button id="mapear" class="botao principal" type="button">Mapear agora</button>
+            <small id="atualizado" class="suave"></small>
+          </div>
         </div>
-        <div class="topo-acao">
-          <button id="mapear" class="botao principal" type="button">Mapear agora</button>
-          <small id="atualizado" class="suave"></small>
-        </div>
+        <section class="balanco" aria-label="Resumo das relações">
+          <div id="legenda" class="legenda" hidden></div>
+          <div id="grafico" class="grafico" aria-hidden="true"></div>
+        </section>
       </header>
 
-      <section id="balanco" class="balanco" aria-label="Resumo das relações" hidden></section>
+      <div id="trava" class="aviso trava" role="status" hidden>
+        <span id="trava-texto"></span>
+        <button id="trava-ajustes" class="botao pequeno" type="button">Ver modos</button>
+      </div>
 
       <div id="aviso" class="aviso" role="alert" hidden>
         <span id="aviso-texto"></span>
@@ -40,15 +59,33 @@
         <button id="aviso-fechar" class="botao fantasma pequeno" type="button">Fechar</button>
       </div>
 
+      <div id="extras-pendentes" class="extras" hidden>
+        <div>
+          <strong>Importar do export oficial</strong>
+          <small class="suave">Selecione o arquivo pending_follow_requests.json.</small>
+        </div>
+        <div class="extras-botoes">
+          <button id="s-importar" class="botao" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2.5m-3 3 3-3 3 3M2.5 11v2.5h11V11" /></svg> Importar arquivo</button>
+        </div>
+        <input id="s-arquivo" type="file" accept=".json,application/json" hidden />
+      </div>
+      <div id="extras-protegidos" class="extras" hidden>
+        <div>
+          <strong>Backup das contas protegidas</strong>
+          <small class="suave">Guarde a lista ou leve para outro navegador.</small>
+        </div>
+        <div class="extras-botoes">
+          <button id="p-exportar" class="botao" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5m-3-3 3 3 3-3M2.5 11v2.5h11V11" /></svg> Salvar backup</button>
+          <button id="p-importar" class="botao" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2.5m-3 3 3-3 3 3M2.5 11v2.5h11V11" /></svg> Restaurar backup</button>
+        </div>
+        <input id="p-arquivo" type="file" accept=".json,application/json" hidden />
+      </div>
+
       <div id="ferramentas" class="ferramentas">
         <input id="busca" type="search" placeholder="Buscar por @ ou nome" aria-label="Buscar por @ ou nome" />
         <select id="filtro" aria-label="Adicionar filtro"></select>
-        <select id="ordem" aria-label="Ordenar">
-          <option value="original">Ordem do Instagram</option>
-          <option value="usuario">Por @</option>
-          <option value="nome">Por nome</option>
-        </select>
-        <button id="exportar" class="botao" type="button">Exportar CSV</button>
+        <select id="ordem" aria-label="Ordenar"></select>
+        <button id="exportar" class="botao" type="button"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v7.5m-3-3 3 3 3-3M2.5 11v2.5h11V11" /></svg> Exportar CSV</button>
         <div id="etiquetas" class="etiquetas" role="group" aria-label="Filtros ativos" hidden></div>
       </div>
 
@@ -63,9 +100,12 @@
 
     <section id="operacao" class="operacao" aria-label="Operação" hidden>
       <div class="operacao-linha">
+        <svg class="simbolo andando" viewBox="0 0 48 48" aria-hidden="true">
+          <path class="traco eles" d="M23 24h8.5a7.5 7.5 0 0 1 0 15H13m6.5-6.5L13 39l6.5 6.5" />
+          <path class="traco eu" d="M25 24h-8.5a7.5 7.5 0 0 1 0-15H35m-6.5-6.5L35 9l-6.5 6.5" />
+        </svg>
         <strong id="op-titulo"></strong>
         <span id="op-detalhe" class="suave" role="status"></span>
-        <span class="espaco"></span>
         <button id="op-retomar" class="botao pequeno" type="button">Retomar</button>
         <button id="op-registro" class="botao fantasma pequeno" type="button">Registro</button>
         <button id="op-parar" class="botao perigo pequeno" type="button">Parar</button>
@@ -89,10 +129,42 @@
     <dialog id="ajustes">
       <form method="dialog">
         <h2>Ajustes</h2>
-        <label class="campo">
-          <span>Máximo de contas por lote<small>0 remove o limite.</small></span>
-          <input id="a-limite" type="number" min="0" step="5" />
-        </label>
+        <fieldset class="modos">
+          <legend>Ritmo das ações</legend>
+          <label class="modo">
+            <input type="radio" name="modo" value="cuidadoso" />
+            <span><strong>Cuidadoso</strong><small>Até 20 ações por hora e 60 por dia, com pausas. Se o Instagram bloquear, espera 48 horas.</small></span>
+          </label>
+          <label class="modo">
+            <input type="radio" name="modo" value="livre" />
+            <span><strong>Livre</strong><small>Você define o ritmo, sem trava depois de um bloqueio.</small></span>
+          </label>
+          <div class="quanto" role="status">
+            <strong>Quanto tempo leva</strong>
+            <div id="quanto-tempos" class="quanto-tempos"></div>
+            <small id="quanto-texto"></small>
+          </div>
+          <div class="ritmo">
+            <p class="ritmo-aviso">Quanto mais rápido, maior a chance de o Instagram bloquear ações ou suspender a conta. A escolha e o risco são seus.</p>
+            <div id="sugestoes" class="sugestoes" role="group" aria-label="Comece por um ritmo pronto"></div>
+            <div class="frase">
+              <strong>Limite</strong>
+              <p>No máximo <input data-ritmo="porHora" type="number" min="0" step="1" required aria-label="Máximo de ações por hora" /> por hora e <input data-ritmo="porDia" type="number" min="0" step="1" required aria-label="Máximo de ações por dia" /> por dia</p>
+              <small>Ao chegar nele, a fila espera e continua sozinha. 0 tira o limite.</small>
+            </div>
+            <div class="frase">
+              <strong>Espera entre uma conta e outra</strong>
+              <p>De <input data-ritmo="de" type="number" min="1" step="1" required aria-label="Espera mínima, em segundos" /> a <input data-ritmo="ate" type="number" min="1" step="1" required aria-label="Espera máxima, em segundos" /> segundos</p>
+              <small>O tempo é sorteado a cada conta.</small>
+            </div>
+            <div class="frase">
+              <strong>Descanso</strong>
+              <p>A cada <input data-ritmo="cada" type="number" min="0" step="1" required aria-label="Contas até o descanso" /> contas, parar por <input data-ritmo="pausa" type="number" min="0" step="1" required aria-label="Duração do descanso, em segundos" /> segundos</p>
+              <small>Uma pausa maior no meio da fila. 0 contas tira o descanso.</small>
+            </div>
+          </div>
+          <p class="suave">A mudança vale a partir do próximo lote.</p>
+        </fieldset>
         <label class="campo">
           <span>Aparência</span>
           <select id="a-tema">
@@ -124,7 +196,7 @@
           </label>
         </details>
         <div class="dialogo-pe">
-          <button class="botao" value="nao" formnovalidate>Cancelar</button>
+          <button id="a-cancelar" class="botao" type="button">Cancelar</button>
           <button class="botao principal" value="salvar">Salvar</button>
         </div>
       </form>
@@ -139,6 +211,7 @@
           <label><input type="checkbox" value="registro" /><span>Registro técnico</span></label>
           <label><input type="checkbox" value="mudancas" /><span>Histórico de mudanças<small>Zera “Deixaram de me seguir” e “Novos seguidores”.</small></span></label>
           <label><input type="checkbox" value="feitas" /><span>Ações feitas</span></label>
+          <label><input type="checkbox" value="pendentes" /><span>Solicitações pendentes<small>Mapear não traz de volta; seria preciso importar o export de novo.</small></span></label>
           <label><input type="checkbox" value="protegidos" /><span>Protegidos<small>Essas contas voltam a poder entrar em lotes.</small></span></label>
         </div>
         <div class="dialogo-pe">

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Seguidores — quem segue quem",
   "short_name": "Seguidores",
-  "version": "3.5.0",
+  "version": "2.0.0",
   "description": "Veja quem não te segue de volta, quem deixou de te seguir e resolva em lote, direto da sua sessão do Instagram.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "unlimitedStorage", "scripting", "webRequest"],

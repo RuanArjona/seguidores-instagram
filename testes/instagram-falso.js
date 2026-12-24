@@ -57,7 +57,7 @@ export function instagramFalso({ seguidores = [], seguindo = [], regras = {} } =
 }
 
 function resposta(status, corpo) {
-  return { ok: status < 400, status, json: async () => corpo };
+  return { ok: status < 400, status, json: async () => corpo, text: async () => String(corpo) };
 }
 
 export function ambiente(mundo, extras) {
@@ -67,7 +67,18 @@ export function ambiente(mundo, extras) {
     postMessage() {},
   };
   janela.top = janela.self = janela;
+  // O tempo passa instantaneamente, mas o relógio do motor avança o que ele esperou.
+  let avanco = 0;
+  class Relogio extends Date {
+    constructor(...args) {
+      super(...(args.length ? args : [Date.now() + avanco]));
+    }
+    static now() {
+      return Date.now() + avanco;
+    }
+  }
   return {
+    Date: Relogio,
     window: janela,
     document: {
       cookie: "ds_user_id=1; csrftoken=csrf",
@@ -75,9 +86,12 @@ export function ambiente(mundo, extras) {
     },
     sessionStorage: { getItem: () => null },
     fetch: mundo.fetch,
-    // O tempo passa instantaneamente.
-    setTimeout: (fn) => setTimeout(fn, 0),
-    clearTimeout,
+    setTimeout: (fn, ms = 0) =>
+      setImmediate(() => {
+        avanco += ms;
+        fn();
+      }),
+    clearTimeout: clearImmediate,
     console,
     URL,
     URLSearchParams,

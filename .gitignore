@@ -3,7 +3,10 @@ node_modules/
 .DS_Store
 Thumbs.db
 
-# Export oficial e CSV: contêm dados pessoais
+# Export oficial, backup e CSV: contêm dados pessoais
+pending_follow_requests*.json
+protegidos-*.json
+instagram-*.zip
 followers*.json
 following*.json
 *.csv

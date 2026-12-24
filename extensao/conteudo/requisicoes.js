@@ -8,6 +8,7 @@
 (function () {
   "use strict";
 
+  // Identifica o site do Instagram, não uma pessoa: é igual para todo mundo.
   const IG_APP_ID = "936619743392459";
 
   /**
@@ -153,6 +154,9 @@
       /* resposta sem corpo JSON */
     }
 
+    // Antes de tudo: o bloqueio pode vir com outro título e até com código 200.
+    if (bloqueado(body)) throw httpError("BLOQUEIO", response.status, "feedback_required");
+
     // O GraphQL devolve 200 mesmo quando recusa a mutação.
     if (response.ok && Array.isArray(body?.errors) && body.errors.length) {
       throw httpError(
@@ -172,14 +176,19 @@
     // do POST. Marcar como fatal impedia o fallback e abortava o lote inteiro.
     if (response.status === 429) throw httpError("LIMITE", 429, detail);
     if (response.status === 401) throw httpError("SESSAO", 401, detail);
-    if (String(detail || "").includes("feedback_required")) {
-      throw httpError("BLOQUEIO", response.status, detail);
-    }
 
     throw httpError(
       `HTTP ${response.status}${detail ? ` — ${detail}` : ""}`,
       response.status,
       detail
+    );
+  }
+
+  function bloqueado(body) {
+    const erros = Array.isArray(body?.errors) ? body.errors.map((e) => e?.message) : [];
+    return (
+      body?.feedback_required === true ||
+      [body?.message, body?.feedback_title, ...erros].some((t) => String(t ?? "").includes("feedback_required"))
     );
   }
 
@@ -211,13 +220,13 @@
   function describeError(error) {
     const message = error?.message || String(error);
     if (message === "LIMITE") {
-      return "o Instagram limitou as requisições. Pare por algumas horas antes de tentar de novo.";
+      return "o Instagram limitou as requisições. Espere pelo menos 48 horas antes de tentar de novo.";
     }
     if (message === "SESSAO") {
       return "sessão inválida. Recarregue a aba do Instagram e faça login.";
     }
     if (message === "BLOQUEIO") {
-      return "o Instagram bloqueou temporariamente este tipo de ação na sua conta (feedback_required). Pare por algumas horas.";
+      return "o Instagram bloqueou temporariamente este tipo de ação na sua conta (feedback_required). Espere pelo menos 48 horas.";
     }
     return message;
   }
@@ -250,6 +259,7 @@
     const rev = pick(/"__spin_r":(\d+)/) || pick(/"client_revision":(\d+)/) || pick(/"rev":(\d{6,})/);
     const asbd = pick(/"__asbd_id":"?(\d+)"?/) || pick(/x-asbd-id["':\s]+(\d+)/);
 
+    // Os valores fixos são versões do site. O que é da sessão vem da página e não é salvo.
     tokenCache = {
       fbDtsg,
       lsd,

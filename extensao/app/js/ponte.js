@@ -12,6 +12,7 @@ const CHAVES = {
   mudancas: ["historico:"],
   feitas: ["acoes:"],
   protegidos: ["protegidos"],
+  pendentes: ["pendentes:"],
 };
 
 /** Apaga as partes pedidas. Chaves terminadas em ":" valem para todas as contas. */
@@ -108,6 +109,9 @@ export async function comandar(comando) {
   const resposta = await chrome.tabs.sendMessage(aba.tabId, { ...comando, id: crypto.randomUUID() });
   if (!resposta?.ok) throw new Error(resposta?.motivo || "A aba do Instagram não respondeu.");
 }
+
+/** Tira o número ou o "!" do ícone da extensão. */
+export const limparSelo = () => void chrome.action.setBadgeText({ text: "" });
 
 export async function cancelar() {
   const aba = await conexao();

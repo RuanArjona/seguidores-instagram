@@ -20,9 +20,13 @@ async function ate(condicao) {
 
 function motorNovo(mundo, dados = {}) {
   let ouvinte;
+  const selos = [];
   const contexto = ambiente(mundo, {
     chrome: {
-      runtime: { id: "x", onMessage: { addListener: (fn) => (ouvinte = fn) } },
+      runtime: {
+        id: "x",
+        sendMessage: async ({ faltam, problema }) => void selos.push(problema ? "!" : faltam), onMessage: { addListener: (fn) => (ouvinte = fn) },
+      },
       storage: {
         local: {
           get: async (chave) => ({ [chave]: copia(dados[chave]) }),
@@ -49,7 +53,7 @@ function motorNovo(mundo, dados = {}) {
     }
     return resposta;
   };
-  return { dados, enviar, rodar };
+  return { dados, enviar, rodar, selos };
 }
 
 const alvo = (pk) => ({ id: String(pk), username: `u${pk}` });
@@ -315,4 +319,185 @@ test("remover com o formato aprendido funciona e é conferido na lista", async (
   const posts = mundo.pedidos.filter((p) => p.metodo === "POST");
   assert.equal(posts.length, 2);
   assert.equal(new URLSearchParams(posts[0].corpo).get("doc_id"), "777");
+});
+
+const HORA = 3600000;
+
+test("a fila respeita os limites por hora e por dia e continua sozinha", async () => {
+  const mundo = instagramFalso({ seguindo: faixa(10, 40) });
+  const { dados, rodar } = motorNovo(mundo);
+  const alvos = faixa(10, 40).map((p) => alvo(p.pk));
+  const config = { porHora: 5, porDia: 12 };
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos, config });
+  assert.match(dados.op.mensagem, /concluído: 30 confirmada/);
+  const horas = dados["acoes:1"].map((a) => a.em);
+  for (const [limite, janela] of [[5, HORA], [12, 24 * HORA]]) {
+    for (let i = limite; i < horas.length; i += 1) assert.ok(horas[i] - horas[i - limite] >= janela);
+  }
+});
+
+test("ações já feitas no dia contam no limite, e parar interrompe a espera", async () => {
+  const mundo = instagramFalso({ seguindo: faixa(10, 14) });
+  const agora = Date.now();
+  const { dados, enviar, rodar } = motorNovo(mundo, {
+    "acoes:1": [1, 2, 3].map((n) => ({ em: agora - n * 60000, acao: "unfollow", pessoa: alvo(n), estado: "ok" })).reverse(),
+  });
+  const fim = rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10)], config: { porHora: 3 } });
+  await ate(() => dados.op?.espera === "hora");
+  enviar({ tipo: "cancelar" });
+  await fim;
+  assert.equal(dados.op.estado, "cancelada");
+  assert.equal(mundo.pedidos.length, 0);
+});
+
+test("quem foi protegido com a fila em andamento é pulado", async () => {
+  const mundo = instagramFalso({ seguindo: faixa(10, 13) });
+  const { dados, rodar } = motorNovo(mundo, { protegidos: { 11: alvo(11) } });
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10), alvo(11), alvo(12)] });
+  assert.deepEqual(dados.op.itens.map((i) => i.estado), ["ok", "pulado", "ok"]);
+  assert.deepEqual(mundo.seguindo.map((u) => u.pk), ["11"]);
+});
+
+/** Um perfil com solicitação pendente (20) e um que já aceitou (21), sem friendships/show. */
+function mundoPendentes(respostaDestroy) {
+  const mundo = instagramFalso({ seguindo: [pessoa(21)] });
+  mundo.regras.antes = (caminho) => {
+    const perfil = caminho.match(/^\/u(\d+)\/$/);
+    if (perfil) return { corpo: `{"id":"999","username":"outro"}{"pk":"${perfil[1]}","username":"u${perfil[1]}"}` };
+    if (caminho.includes("/destroy/")) return { corpo: respostaDestroy };
+    return consultaRecusada(caminho);
+  };
+  return mundo;
+}
+const semId = (pk) => ({ id: null, username: `u${pk}` });
+const posts = (mundo) => mundo.pedidos.filter((p) => p.metodo === "POST").map((p) => new URL(p.url).pathname);
+
+test("cancela a solicitação pendente e nunca deixa de seguir quem já aceitou", async () => {
+  const mundo = mundoPendentes({ friendship_status: { following: false, outgoing_request: false }, status: "ok" });
+  const { dados, rodar } = motorNovo(mundo, { "pendentes:1": [semId(20), semId(21)] });
+  await rodar({ tipo: "agir", acao: "cancelRequest", conta: "1", alvos: [semId(20), semId(21)] });
+  assert.deepEqual(dados.op.itens.map((i) => i.estado), ["ok", "pulado"]);
+  assert.deepEqual(posts(mundo), ["/api/v1/friendships/destroy/20/"]);
+  assert.deepEqual(dados["pendentes:1"], []);
+  assert.equal(dados["uso:1"].length, 1);
+});
+
+test("sem saber se a solicitação foi aceita, não envia nada", async () => {
+  const mundo = mundoPendentes({ status: "ok" });
+  const regras = mundo.regras.antes;
+  mundo.regras.antes = (caminho) =>
+    caminho.includes("/following/") ? { status: 400, corpo: {} } : regras(caminho);
+  const { dados, rodar } = motorNovo(mundo);
+  await rodar({ tipo: "agir", acao: "cancelRequest", conta: "1", alvos: [semId(20)] });
+  assert.equal(dados.op.itens[0].estado, "incerto");
+  assert.deepEqual(posts(mundo), []);
+});
+
+test("cancelamento sem confirmação aparece como não verificado", async () => {
+  const mundo = mundoPendentes({ status: "ok" });
+  const { dados, rodar } = motorNovo(mundo, { "pendentes:1": [semId(20)] });
+  await rodar({ tipo: "agir", acao: "cancelRequest", conta: "1", alvos: [semId(20)] });
+  assert.equal(dados.op.itens[0].estado, "incerto");
+  assert.equal(dados["pendentes:1"].length, 1);
+});
+
+test("conta que já estava no estado desejado não gasta o limite", async () => {
+  const mundo = instagramFalso({ seguindo: faixa(12, 13) });
+  const { dados, rodar } = motorNovo(mundo);
+  const config = { porHora: 1 };
+  const alvos = [alvo(10), alvo(11), alvo(12)];
+  const inicio = Date.now();
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos, config });
+  assert.deepEqual(dados.op.itens.map((i) => i.estado), ["ok", "ok", "ok"]);
+  assert.equal(dados["uso:1"].length, 1);
+  assert.ok(dados.op.fim - inicio < HORA);
+});
+
+const bloqueia = (_caminho, init) =>
+  init.method === "POST" && { status: 400, corpo: { message: "feedback_required" } };
+
+test("depois de um bloqueio, o cuidadoso recusa por 48 horas e o livre segue", async () => {
+  const mundo = instagramFalso({ seguindo: faixa(10, 14), regras: { antes: bloqueia } });
+  const { dados, rodar } = motorNovo(mundo);
+  const lote = (travar) =>
+    rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10), alvo(11)], config: { travar } });
+  await lote(true);
+  assert.ok(dados["bloqueio:1"].em);
+  mundo.regras.antes = null;
+  mundo.pedidos.length = 0;
+
+  await lote(true);
+  assert.equal(dados.op.estado, "erro");
+  assert.deepEqual(dados.op.itens.map((i) => i.estado), ["pendente", "pendente"]);
+  assert.equal(mundo.pedidos.length, 0);
+
+  await lote(false);
+  assert.deepEqual(dados.op.itens.map((i) => i.estado), ["ok", "ok"]);
+  dados["bloqueio:1"].em -= 49 * HORA;
+  mundo.seguindo = faixa(10, 14);
+  await lote(true);
+  assert.equal(dados.op.estado, "concluida");
+});
+
+test("a fila grava só o essencial, mas as ações guardam a pessoa completa", async () => {
+  const mundo = instagramFalso({ seguidores: faixa(10, 11) });
+  const { dados, rodar } = motorNovo(mundo);
+  await rodar({ tipo: "mapear" });
+  const completa = { ...alvo(10), nome: "Ana", foto: "https://x/f.jpg", privada: false, verificada: false };
+  await rodar({ tipo: "agir", acao: "follow", conta: "1", alvos: [completa] });
+  assert.deepEqual(Object.keys(dados.op.itens[0]).sort(), ["estado", "id", "nota", "username"]);
+  assert.deepEqual(dados["acoes:1"][0].pessoa, completa);
+  assert.deepEqual(dados.snapshot.seguindo, [completa]);
+});
+
+test("o ícone mostra quantas faltam e avisa quando a fila para por bloqueio", async () => {
+  const mundo = instagramFalso({ seguindo: faixa(10, 14) });
+  const { rodar, selos } = motorNovo(mundo);
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10), alvo(11)] });
+  assert.deepEqual(selos, [2, 1, 0]);
+  mundo.regras.antes = bloqueia;
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(12), alvo(13)] });
+  assert.deepEqual(selos.slice(3), [2, "!"]);
+});
+
+test("reconhece o bloqueio do Instagram em qualquer formato e liga a trava", async () => {
+  const titulo = { message: "feedback_required", spam: true, feedback_title: "Try Again Later", status: "fail" };
+  const casos = [[400, titulo], [200, titulo], [200, { errors: [{ message: "feedback_required" }] }]];
+  for (const [status, corpo] of casos) {
+    for (const acao of ["unfollow", "removeFollower"]) {
+      const antes = (_c, init) => init.method === "POST" && { status, corpo };
+      const mundo = instagramFalso({ seguindo: faixa(10, 14), seguidores: faixa(10, 14), regras: { antes } });
+      const { dados, rodar } = motorNovo(mundo);
+      await rodar({ tipo: "agir", acao, conta: "1", alvos: [alvo(10), alvo(11)] });
+      assert.ok(dados["bloqueio:1"], `${acao} ${status}`);
+      assert.deepEqual(dados.op.itens.map((i) => i.estado), ["falhou", "pendente"]);
+    }
+  }
+});
+
+test("chegar ao limite escolhido só pausa a fila, sem ligar a trava", async () => {
+  const { dados, rodar } = motorNovo(instagramFalso({ seguindo: faixa(10, 14) }));
+  const config = { porHora: 1, travar: true };
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10), alvo(11)], config });
+  assert.equal(dados.op.estado, "concluida");
+  assert.equal(dados["bloqueio:1"], undefined);
+});
+
+test("duas falhas por erro param o lote com o motivo certo, sem falar em bloqueio", async () => {
+  const antes = (_c, init) => init.method === "POST" && { status: 500, corpo: { message: "erro interno" } };
+  const { dados, rodar } = motorNovo(instagramFalso({ seguindo: faixa(10, 14), regras: { antes } }));
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10), alvo(11), alvo(12)] });
+  assert.equal(dados.op.estado, "erro");
+  assert.match(dados.op.mensagem, /duas contas seguidas falharam.*HTTP 500/);
+  assert.doesNotMatch(dados.op.mensagem, /bloqueio/);
+  assert.deepEqual(dados.op.itens.map((i) => i.estado), ["falhou", "falhou", "pendente"]);
+  assert.equal(dados["bloqueio:1"], undefined);
+});
+
+test("ações aceitas e não aplicadas indicam um possível bloqueio silencioso", async () => {
+  const antes = (_c, init) => init.method === "POST" && { status: 200, corpo: { status: "ok" } };
+  const { dados, rodar } = motorNovo(instagramFalso({ seguindo: faixa(10, 14), regras: { antes } }));
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10), alvo(11), alvo(12)] });
+  assert.match(dados.op.mensagem, /silencioso.*48 horas/);
+  assert.equal(dados.op.itens[2].estado, "pendente");
 });

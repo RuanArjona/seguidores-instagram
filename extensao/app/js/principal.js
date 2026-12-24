@@ -1,30 +1,49 @@
+import { faixas, glifo } from "./marca.js";
 import * as ponte from "./ponte.js";
 import {
   FILTROS,
+  ORDENS,
+  SUGESTOES,
+  TRAVA,
   adicionarFiltro,
   chaveDe,
-  duracao,
+  completarAjustes,
   elegiveis,
+  explicarRitmo,
   filtrar,
+  filtrosDe,
+  gerarBackup,
   gerarCsv,
+  gerarCsvFeitas,
+  imagensPadrao,
+  lerBackup,
   lerExport,
+  lerPendentes,
+  limparRitmo,
+  marcarFoto,
   mudancas,
+  ordensDe,
+  previsao,
   relacionar,
+  ritmoDe,
+  textoDuracao,
 } from "./modelo.js";
 
 const $ = (id) => document.getElementById(id);
 const numero = (n) => n.toLocaleString("pt-BR");
 const dataHora = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const soHora = new Intl.DateTimeFormat("pt-BR", { timeStyle: "short" });
+const soData = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short" });
+const plural = (n, um, varios) => `${numero(n)} ${n === 1 ? um : varios}`;
 const dataCurta = new Intl.DateTimeFormat("pt-BR", { dateStyle: "medium" });
 
-// Lento de propósito, para não disparar bloqueio.
-const RITMO = { minDelay: 4000, maxDelay: 11000, restEvery: 15, restFor: 90000 };
 const POR_VEZ = 60;
 
 const ACOES = {
   unfollow: { rotulo: "Deixar de seguir", feito: "Deixou de seguir", classe: "perigo" },
   removeFollower: { rotulo: "Remover seguidor", feito: "Removeu o seguidor", classe: "perigo" },
   follow: { rotulo: "Seguir", feito: "Seguiu", classe: "principal" },
+  cancelRequest: { rotulo: "Cancelar solicitação", feito: "Cancelou a solicitação", classe: "perigo" },
 };
 
 const TELAS = {
@@ -50,13 +69,13 @@ const TELAS = {
     grupo: "Relações",
     titulo: "Quem me segue",
     descricao: "Todos os seus seguidores.",
-    acoes: ["follow", "removeFollower"],
+    acoes: ["follow", "unfollow", "removeFollower"],
   },
   seguindo: {
     grupo: "Relações",
     titulo: "Quem eu sigo",
     descricao: "Todas as contas que você segue.",
-    acoes: ["unfollow"],
+    acoes: ["unfollow", "removeFollower"],
   },
   perdidos: {
     grupo: "Mudanças",
@@ -69,7 +88,14 @@ const TELAS = {
     grupo: "Mudanças",
     titulo: "Novos seguidores",
     descricao: "Quem passou a te seguir entre um mapeamento e outro.",
-    acoes: ["follow", "removeFollower"],
+    acoes: ["follow", "unfollow", "removeFollower"],
+  },
+  pendentes: {
+    grupo: "Controle",
+    titulo: "Solicitações pendentes",
+    descricao:
+      "Contas privadas que ainda não aceitaram você. As solicitações feitas pela extensão entram sozinhas; as outras vêm do export oficial.",
+    acoes: ["cancelRequest"],
   },
   protegidos: {
     grupo: "Controle",
@@ -86,8 +112,11 @@ const estado = {
   importado: null,
   historico: [],
   feitas: [],
+  usos: [],
+  pendentes: [],
   protegidos: {},
-  ajustes: { limite: 40, tema: "auto", docIds: {} },
+  bloqueio: null,
+  ajustes: completarAjustes(),
   op: null,
   log: [],
   conexao: { estado: "procurando" },
@@ -97,12 +126,10 @@ const estado = {
   visiveis: [],
   mostrados: POR_VEZ,
   ancora: null,
-  filtros: { busca: "", ativos: [], ordem: "original" },
+  filtros: { busca: "", ativos: [], ordem: null }, // null: a ordem padrão de cada lista
 };
 
 /* ------------------------------------------------------------ carga */
-
-
 
 async function iniciar() {
   montarNav();
@@ -110,13 +137,14 @@ async function iniciar() {
   const dados = await ponte.ler(["snapshot", "protegidos", "ajustes", "op", "log"]);
   estado.snapshot = dados.snapshot ?? null;
   estado.protegidos = dados.protegidos ?? {};
-  estado.ajustes = { ...estado.ajustes, ...dados.ajustes };
+  estado.ajustes = completarAjustes(dados.ajustes);
   estado.op = dados.op ?? null;
   estado.log = dados.log ?? [];
   await carregarConta();
   aplicarTema();
   ponte.aoMudar(receber);
   recalcular();
+  if (!rodando()) ponte.limparSelo();
   await verificarConexao();
   setInterval(verificarConexao, 5000);
   setInterval(desenharOperacao, 1000);
@@ -125,10 +153,13 @@ async function iniciar() {
 /** Histórico e ações são guardados por conta. */
 async function carregarConta() {
   const conta = estado.snapshot?.conta;
-  const chaves = [`historico:${conta}`, `acoes:${conta}`];
+  const chaves = [`historico:${conta}`, `acoes:${conta}`, `uso:${conta}`, `pendentes:${conta}`, `bloqueio:${conta}`];
   const dados = conta ? await ponte.ler(chaves) : {};
   estado.historico = dados[chaves[0]] ?? [];
   estado.feitas = dados[chaves[1]] ?? [];
+  estado.usos = dados[chaves[2]] ?? estado.feitas.map((f) => f.em);
+  estado.pendentes = dados[chaves[3]] ?? [];
+  estado.bloqueio = dados[chaves[4]] ?? null;
 }
 
 async function receber(mudou) {
@@ -142,7 +173,7 @@ async function receber(mudou) {
   }
   if (mudou.protegidos) estado.protegidos = mudou.protegidos.newValue ?? {};
   if (mudou.ajustes) {
-    estado.ajustes = { ...estado.ajustes, ...mudou.ajustes.newValue };
+    estado.ajustes = completarAjustes(mudou.ajustes.newValue);
     aplicarTema();
   }
 
@@ -157,6 +188,9 @@ async function receber(mudou) {
   }
   if (mudou[`historico:${conta}`]) estado.historico = mudou[`historico:${conta}`].newValue ?? [];
   if (mudou[`acoes:${conta}`]) estado.feitas = mudou[`acoes:${conta}`].newValue ?? [];
+  if (mudou[`uso:${conta}`]) estado.usos = mudou[`uso:${conta}`].newValue ?? [];
+  if (mudou[`bloqueio:${conta}`]) estado.bloqueio = mudou[`bloqueio:${conta}`].newValue ?? null;
+  if (mudou[`pendentes:${conta}`]) estado.pendentes = mudou[`pendentes:${conta}`].newValue ?? [];
 
   if (Object.keys(mudou).some((chave) => chave !== "op" && chave !== "log")) recalcular();
 }
@@ -171,6 +205,7 @@ async function verificarConexao() {
     if (ausencias >= 2) {
       ausencias = 0;
       const mensagem = "A aba do Instagram foi fechada ou recarregada no meio da operação.";
+      ponte.limparSelo();
       await ponte.gravar({ op: { ...op, estado: "interrompida", mensagem, fim: Date.now() } });
     }
   } else {
@@ -182,6 +217,9 @@ async function verificarConexao() {
 function recalcular() {
   const fonte = estado.importado ?? estado.snapshot;
   const pessoas = relacionar(fonte?.seguidores ?? [], fonte?.seguindo ?? []);
+  const padroes = imagensPadrao(pessoas.values());
+  for (const [chave, p] of pessoas) pessoas.set(chave, marcarFoto(p, padroes));
+  const comFoto = (lista) => lista.map((p) => marcarFoto(p, padroes));
   const todas = [...pessoas.values()];
   const historico = estado.importado ? [] : estado.historico;
   const porChave = new Map(todas.map((p) => [chaveDe(p), p]));
@@ -193,19 +231,37 @@ function recalcular() {
     mutuos: todas.filter((p) => p.sigo && p.meSegue),
     seguidores: todas.filter((p) => p.meSegue),
     seguindo: todas.filter((p) => p.sigo),
-    perdidos: mudancas(historico, "perdidos", pessoas),
-    novos: mudancas(historico, "ganhos", pessoas),
-    protegidos: Object.entries(estado.protegidos).map(
-      ([chave, p]) => porChave.get(chave) ?? { ...p, sigo: false, meSegue: false }
+    perdidos: comFoto(mudancas(historico, "perdidos", pessoas)),
+    novos: comFoto(mudancas(historico, "ganhos", pessoas)),
+    // Quem já aparece em "seguindo" aceitou a solicitação.
+    pendentes: comFoto(
+      estado.pendentes
+        .map((p) => ({ ...p, sigo: false, meSegue: false, ...pessoas.get(p.username) }))
+        .filter((p) => !p.sigo)
     ),
-    feitas: [...estado.feitas].reverse(),
+    protegidos: comFoto(
+      Object.entries(estado.protegidos).map(
+        ([chave, p]) => porChave.get(chave) ?? { ...p, sigo: false, meSegue: false }
+      )
+    ),
+    feitas: comFoto(
+      estado.feitas
+        .map(({ em, acao, pessoa, estado: resultado, nota }) => ({ ...pessoa, em, acao, resultado, nota }))
+        .reverse()
+    ),
   };
   desenhar();
 }
 
 const protegido = (p) => Boolean(estado.protegidos[chaveDe(p)]);
 const rodando = () => estado.op?.estado === "rodando";
-const podeAgir = () => Boolean(estado.snapshot) && !estado.importado && !rodando();
+/** Até quando vale o bloqueio recente, ou 0. Só trava as ações no modo cuidadoso. */
+const bloqueadoAte = () => {
+  const ate = estado.bloqueio ? estado.bloqueio.em + TRAVA : 0;
+  return ate > Date.now() ? ate : 0;
+};
+const travado = () => estado.ajustes.modo !== "livre" && bloqueadoAte() > 0;
+const podeAgir = () => Boolean(estado.snapshot) && !estado.importado && !rodando() && !travado();
 
 /* ---------------------------------------------------------- desenho */
 
@@ -226,7 +282,7 @@ function montarNav() {
     const botao = criar("button", "nav-item");
     botao.type = "button";
     botao.dataset.tela = id;
-    botao.append(criar("span", "", tela.titulo), criar("span", "conta"));
+    botao.append(glifo(id), criar("span", "nav-texto", tela.titulo), criar("span", "conta"));
     $("nav").append(botao);
   }
 }
@@ -244,7 +300,7 @@ function desenhar() {
   $("titulo").textContent = tela.titulo;
   $("descricao").textContent =
     estado.tela === "feitas"
-      ? `${numero(acoesDoDia())} confirmada(s) nas últimas 24 horas.`
+      ? `O que a extensão fez por você. ${plural(acoesDoDia(), "confirmada", "confirmadas")} nas últimas 24 horas.`
       : [tela.descricao, alertaIncompleto()].filter(Boolean).join(" ");
   $("atualizado").textContent = estado.importado
     ? "Vendo o export oficial"
@@ -252,9 +308,27 @@ function desenhar() {
       ? `Atualizado em ${dataHora.format(estado.snapshot.em)}`
       : "";
 
+  $("extras-pendentes").hidden = estado.tela !== "pendentes" || !estado.snapshot;
+  $("extras-protegidos").hidden = estado.tela !== "protegidos";
+  $("p-exportar").disabled = !Object.keys(estado.protegidos).length;
+
+  $("modo-atual").textContent = estado.ajustes.modo === "livre" ? "Livre" : "Cuidadoso";
+
+  prepararFerramentas();
+  desenharTrava();
   desenharBalanco();
   desenharLista();
   desenharOperacao();
+}
+
+function desenharTrava() {
+  const ate = bloqueadoAte();
+  $("trava").hidden = !ate;
+  if (!ate) return;
+  const quando = dataHora.format(estado.bloqueio.em);
+  $("trava-texto").textContent = travado()
+    ? `O Instagram bloqueou ações em ${quando}. Para proteger a conta, elas voltam em ${dataHora.format(ate)}.`
+    : `O Instagram bloqueou ações em ${quando}. Insistir agora aumenta o risco de punição na conta.`;
 }
 
 /** Quem falta em uma lista aparece na aba oposta como se não houvesse relação. */
@@ -265,27 +339,69 @@ function alertaIncompleto() {
     naoMeSeguem: estado.snapshot?.faltamSeguidores,
   }[estado.tela];
   if (!falta) return "";
-  return `Atenção: o Instagram deixou de entregar cerca de ${numero(falta)} conta(s), e algumas podem estar aqui por engano. Confira o perfil antes de agir.`;
+  return `Atenção: o Instagram deixou de entregar cerca de ${plural(falta, "conta", "contas")}, e pode haver contas aqui por engano. Confira o perfil antes de agir.`;
 }
 
-/** Uma barra só com as três relações possíveis, na proporção real. */
+/** As três relações possíveis: legenda clicável e duas faixas na proporção real. */
 function desenharBalanco() {
-  const { mutuos } = estado.listas;
-  const todas = [...estado.pessoas.values()];
+  const { mutuos, seguindo, seguidores, naoSigo } = estado.listas;
+  const totais = { mutuos: mutuos.length, seguindo: seguindo.length, seguidores: seguidores.length };
+  // A lista "Não me seguem" esconde os protegidos; aqui entram todos.
   const partes = [
-    ["naoMeSeguem", "Só eu sigo", todas.filter((p) => p.sigo && !p.meSegue).length],
-    ["mutuos", "Nos seguimos", mutuos.length],
-    ["naoSigo", "Só me seguem", estado.listas.naoSigo.length],
+    ["naoMeSeguem", "Só eu sigo", totais.seguindo - totais.mutuos],
+    ["mutuos", "Nos seguimos", totais.mutuos],
+    ["naoSigo", "Só me seguem", naoSigo.length],
   ];
-  $("balanco").hidden = !todas.length;
-  $("balanco").replaceChildren(
+  $("legenda").hidden = !estado.pessoas.size;
+  $("legenda").replaceChildren(
     ...partes.map(([tela, rotulo, total]) => {
       const botao = criar("button", `parte ${tela}`);
       botao.type = "button";
-      botao.style.flexGrow = total;
+      if (tela === estado.tela) botao.setAttribute("aria-current", "true");
       botao.addEventListener("click", () => abrirTela(tela));
       botao.append(criar("strong", "", numero(total)), criar("span", "", rotulo));
       return botao;
+    })
+  );
+  desenharFaixas(totais);
+}
+
+const ACESAS = {
+  naoMeSeguem: ["naoMeSeguem"],
+  naoSigo: ["naoSigo"],
+  mutuos: ["mutuos"],
+  seguindo: ["naoMeSeguem", "mutuos"],
+  seguidores: ["mutuos", "naoSigo"],
+};
+
+function desenharFaixas(totais) {
+  const { seguindo, seguidores, mutuos } = totais;
+  const posicoes = faixas(totais);
+  const acesas = ACESAS[estado.tela];
+  const linhas = [
+    ["seguindo", "Eu sigo", seguindo, [["naoMeSeguem", seguindo - mutuos], ["mutuos", mutuos]]],
+    ["seguidores", "Me seguem", seguidores, [["mutuos", mutuos], ["naoSigo", seguidores - mutuos]]],
+  ];
+  $("grafico").replaceChildren(
+    ...linhas.map(([lado, rotulo, total, trechos]) => {
+      const caixa = criar("div", `faixa ${lado}`);
+      const titulo = criar("div", "faixa-titulo");
+      titulo.append(glifo(lado), criar("span", "", rotulo));
+      if (estado.pessoas.size) titulo.append(criar("strong", "", numero(total)));
+      const barra = criar("div", estado.pessoas.size ? "faixa-barra" : "faixa-barra vazia");
+      if (estado.pessoas.size) {
+        barra.style.marginLeft = `${posicoes[lado].inicio}%`;
+        barra.style.width = `${posicoes[lado].largura}%`;
+      }
+      for (const [tela, n] of trechos) {
+        if (!n) continue;
+        const trecho = criar("span", `trecho ${tela}${acesas && !acesas.includes(tela) ? " recuado" : ""}`);
+        trecho.style.flexGrow = n;
+        trecho.addEventListener("click", () => abrirTela(tela)); // pelo teclado, use a legenda
+        barra.append(trecho);
+      }
+      caixa.append(titulo, barra);
+      return caixa;
     })
   );
 }
@@ -294,13 +410,13 @@ function desenharLista() {
   const foco = document.activeElement?.dataset?.foco;
   const feitas = estado.tela === "feitas";
   const base = estado.listas[estado.tela];
-  estado.visiveis = feitas ? base : filtrar(base, estado.filtros);
+  estado.visiveis = filtrar(base, { ...estado.filtros, ordem: ordemAtual(), protegidos: estado.protegidos });
 
   // A seleção só vale para o que está na lista atual.
   const presentes = new Set(feitas ? [] : base.map(chaveDe));
   for (const chave of estado.selecao) if (!presentes.has(chave)) estado.selecao.delete(chave);
 
-  $("ferramentas").hidden = feitas || !base.length;
+  $("ferramentas").hidden = !base.length;
   const parte = estado.visiveis.slice(0, estado.mostrados);
   if (parte.length) $("lista").replaceChildren(...parte.map(feitas ? linhaFeita : linhaPessoa));
   else $("lista").replaceChildren(vazio(base.length));
@@ -311,7 +427,7 @@ function desenharLista() {
 function vazio(totalSemFiltro) {
   const caixa = criar("div", "vazio");
   if (totalSemFiltro) {
-    caixa.append(criar("p", "", "Nenhuma conta corresponde à busca ou ao filtro."));
+    caixa.append(criar("p", "", "Nada corresponde à busca ou aos filtros."));
     const limpar = criar("button", "botao", "Limpar filtros");
     limpar.type = "button";
     limpar.addEventListener("click", () => {
@@ -324,6 +440,14 @@ function vazio(totalSemFiltro) {
   }
   if (estado.tela === "protegidos") {
     caixa.append(criar("p", "", "Use “Proteger” em qualquer conta que você não quer perder em um lote."));
+  } else if (estado.tela === "pendentes" && estado.snapshot) {
+    caixa.append(
+      criar(
+        "p",
+        "",
+        "O Instagram não mostra esta lista no site. Baixe o export oficial em JSON e importe o arquivo pending_follow_requests.json."
+      )
+    );
   } else if (estado.tela === "feitas") {
     caixa.append(criar("p", "", "O que você fizer por aqui fica registrado nesta tela."));
   } else if (!estado.snapshot && !estado.importado) {
@@ -365,19 +489,27 @@ function linhaPessoa(p, indice) {
   linha.append(foto(p), identidade(p));
 
   const detalhes = criar("div", "detalhes");
-  detalhes.append(criar("span", "", textoRelacao(p)));
-  if (p.em) detalhes.append(criar("span", "suave", `notado em ${dataCurta.format(p.em)}`));
-  if (p.desde) detalhes.append(criar("span", "suave", `desde ${dataCurta.format(p.desde)}`));
+  const pendente = estado.tela === "pendentes";
+  const relacao = criar("span", "relacao");
+  relacao.append(
+    glifo(pendente ? "pendentes" : tipoRelacao(p)),
+    criar("span", "", pendente ? "Aguardando resposta" : textoRelacao(p))
+  );
+  detalhes.append(relacao);
+  if (p.em) detalhes.append(criar("span", "suave", `notado em ${soData.format(p.em)}`));
+  if (p.desde) detalhes.append(criar("span", "suave", `desde ${soData.format(p.desde)}`));
   linha.append(detalhes);
 
   const acoes = criar("div", "linha-acoes");
   if (!estado.importado) {
-    const guardado = protegido(p);
-    const proteger = criar("button", "botao fantasma pequeno", guardado ? "Desproteger" : "Proteger");
-    proteger.type = "button";
-    proteger.dataset.foco = `pro-${chave}`;
-    proteger.addEventListener("click", () => alternarProtecao(p));
-    acoes.append(proteger);
+    if (estado.tela !== "pendentes") {
+      const texto = protegido(p) ? "Desproteger" : "Proteger";
+      const proteger = criar("button", "botao fantasma pequeno", texto);
+      proteger.type = "button";
+      proteger.dataset.foco = `pro-${chave}`;
+      proteger.addEventListener("click", () => alternarProtecao(p));
+      acoes.append(proteger);
+    }
     for (const acao of tela.acoes) {
       if (!elegiveis([p], acao, estado.protegidos).length) continue;
       const { rotulo, classe } = ACOES[acao];
@@ -393,14 +525,20 @@ function linhaPessoa(p, indice) {
   return linha;
 }
 
-function linhaFeita({ em, acao, pessoa, estado: resultado, nota }) {
-  const linha = criar("article", "linha");
+const tituloFeita = ({ acao, resultado }) => {
+  const { rotulo, feito } = ACOES[acao];
+  const texto = { falhou: "falhou", incerto: "sem confirmação", pulado: "pulado" }[resultado];
+  return texto ? `${rotulo}: ${texto}` : feito;
+};
+
+function linhaFeita(p) {
+  const linha = criar("article", "linha feita");
   const detalhes = criar("div", "detalhes");
-  const texto = { ok: ACOES[acao].feito, falhou: "Falhou", incerto: "Não verificado" }[resultado];
-  const titulo = resultado === "ok" ? texto : `${ACOES[acao].rotulo}: ${texto.toLowerCase()}`;
-  detalhes.append(criar("span", `resultado ${resultado}`, titulo));
-  if (nota) detalhes.append(criar("span", "suave", nota));
-  linha.append(foto(pessoa), identidade(pessoa), detalhes, criar("time", "suave", dataHora.format(em)));
+  const situacao = criar("span", `relacao ${p.resultado}`);
+  situacao.append(glifo(p.resultado), criar("span", "", tituloFeita(p)));
+  detalhes.append(situacao);
+  if (p.nota) detalhes.append(criar("span", "suave", p.nota));
+  linha.append(foto(p), identidade(p), detalhes, criar("time", "suave", dataHora.format(p.em)));
   return linha;
 }
 
@@ -413,6 +551,12 @@ function identidade(p) {
   const extras = [p.nome, p.verificada && "verificada", p.privada && "privada"].filter(Boolean);
   caixa.append(link, criar("span", "suave", extras.join(" · ")));
   return caixa;
+}
+
+function tipoRelacao(p) {
+  if (p.sigo && p.meSegue) return "mutuos";
+  if (p.sigo) return "naoMeSeguem";
+  return p.meSegue ? "naoSigo" : "nenhuma";
 }
 
 function textoRelacao(p) {
@@ -469,11 +613,25 @@ const selecionadas = () => estado.visiveis.filter((p) => estado.selecao.has(chav
 
 function desenharSelecao() {
   const { acoes } = TELAS[estado.tela];
-  const visivel = acoes.length > 0 && !estado.importado && estado.visiveis.length > 0;
-  $("selecao").hidden = !visivel;
-  if (!visivel) return;
+  const total = estado.visiveis.length;
+  $("selecao").hidden = !total;
+  if (!total) return;
+
+  // Sem ações em lote, a mesma barra só informa quantas linhas há.
+  const selecionavel = acoes.length > 0 && !estado.importado;
+  $("todos").hidden = !selecionavel;
+  if (!selecionavel) {
+    const geral = estado.listas[estado.tela].length;
+    const nomes = estado.tela === "feitas" ? ["ação", "ações"] : ["conta", "contas"];
+    $("selecao").classList.remove("ativa");
+    $("selecao-texto").textContent =
+      total < geral ? `${numero(total)} de ${plural(geral, ...nomes)}` : plural(total, ...nomes);
+    $("selecao-acoes").replaceChildren();
+    return;
+  }
 
   const lista = selecionadas();
+  $("selecao").classList.toggle("ativa", lista.length > 0);
   $("todos").checked = lista.length === estado.visiveis.length;
   $("todos").indeterminate = lista.length > 0 && lista.length < estado.visiveis.length;
   $("selecao-texto").textContent = lista.length
@@ -482,11 +640,11 @@ function desenharSelecao() {
 
   $("selecao-acoes").replaceChildren(
     ...acoes.map((acao) => {
-      const total = elegiveis(lista, acao, estado.protegidos).length;
+      const aptas = elegiveis(lista, acao, estado.protegidos).length;
       const { rotulo, classe } = ACOES[acao];
-      const botao = criar("button", `botao ${classe}`, total ? `${rotulo} (${numero(total)})` : rotulo);
+      const botao = criar("button", `botao ${classe}`, aptas ? `${rotulo} (${numero(aptas)})` : rotulo);
       botao.type = "button";
-      botao.disabled = !total || !podeAgir();
+      botao.disabled = !aptas || !podeAgir();
       botao.addEventListener("click", () => pedirAcao(acao, selecionadas()));
       return botao;
     })
@@ -511,29 +669,51 @@ function acoesDoDia() {
   return estado.feitas.filter((f) => f.estado === "ok" && f.em > ontem).length;
 }
 
+/** Contas que ficaram para trás em uma fila interrompida e ainda visível no rodapé. */
+function restantesNaFila() {
+  const { op } = estado;
+  if (op?.tipo !== "agir" || rodando() || localStorage.opFechada === op.id) return 0;
+  return op.itens.filter((i) => i.estado === "pendente" || i.estado === "rodando").length;
+}
+
+function textoLimites({ porHora, porDia }) {
+  const partes = [porHora && `${numero(porHora)} por hora`, porDia && `${numero(porDia)} por dia`];
+  return partes.filter(Boolean).join(" e ");
+}
+
 async function pedirAcao(acao, pessoas) {
-  const todas = elegiveis(pessoas, acao, estado.protegidos);
-  if (!todas.length || !podeAgir()) return;
-  const { limite } = estado.ajustes;
-  const lote = limite > 0 ? todas.slice(0, limite) : todas;
+  const lote = elegiveis(pessoas, acao, estado.protegidos);
+  if (!lote.length || !podeAgir()) return;
   const { rotulo, classe } = ACOES[acao];
 
   const quem = lote.length === 1 ? `@${lote[0].username}` : `${numero(lote.length)} contas`;
   const notas = [];
-  if (lote.length > 1) {
+  const ritmo = ritmoDe(estado.ajustes);
+  const ms = previsao(lote.length, ritmo, estado.usos);
+  const regra = textoLimites(ritmo);
+  if (lote.length > 1 || ms > 60000) {
+    notas.push(`Leva ${textoDuracao(ms)}${regra ? `, respeitando ${regra}` : ""}.`);
     notas.push(
-      `Leva ${duracao(lote.length, RITMO)}. Mantenha a aba do Instagram aberta; você pode parar quando quiser.`
+      ms > 3600000
+        ? "Deixe o computador ligado, com o navegador e a aba do Instagram abertos. Você pode parar e retomar quando quiser."
+        : "Mantenha a aba do Instagram aberta. Você pode parar quando quiser."
     );
   }
-  if (todas.length > lote.length) {
-    notas.push(`As outras ${numero(todas.length - lote.length)} continuam selecionadas para o próximo lote.`);
+  const recentes = estado.usos.filter((em) => em > Date.now() - 86400000).length;
+  if (recentes) notas.push(`Ações nas últimas 24 horas: ${numero(recentes)}.`);
+  if (estado.ajustes.modo === "livre") {
+    notas.push(`Modo livre${regra ? "" : ", sem limite por hora ou por dia"}: o risco de bloqueio é maior.`);
   }
-  if (acoesDoDia()) notas.push(`Você já fez ${numero(acoesDoDia())} ações nas últimas 24 horas.`);
+  if (bloqueadoAte()) notas.push("O Instagram bloqueou ações nesta conta há menos de 48 horas.");
+  if (restantesNaFila()) {
+    notas.push(`A fila interrompida, com ${plural(restantesNaFila(), "conta", "contas")}, será descartada.`);
+  }
 
   const efeito = {
     unfollow: "Para voltar a seguir uma conta privada, você vai precisar de aprovação.",
     removeFollower: "Elas deixam de te seguir e só voltam se quiserem.",
     follow: "Contas privadas recebem uma solicitação.",
+    cancelRequest: "Quem já tiver aceitado é pulado, e você continua seguindo a conta.",
   }[acao];
 
   if (!(await confirmar({ titulo: `${rotulo}: ${quem}?`, texto: efeito, nota: notas.join(" "), rotulo, classe }))) {
@@ -552,7 +732,7 @@ async function pedirAcao(acao, pessoas) {
 async function enviar(comando) {
   fecharAviso();
   try {
-    await ponte.comandar({ ...comando, config: RITMO, docIds: estado.ajustes.docIds });
+    await ponte.comandar({ ...comando, config: ritmoDe(estado.ajustes), docIds: estado.ajustes.docIds });
     return true;
   } catch (error) {
     avisar(error.message, "Abrir Instagram", () => ponte.abrirInstagram());
@@ -576,14 +756,17 @@ function confirmar({ titulo, texto, nota = "", rotulo, classe }) {
 
 /* --------------------------------------------------------- operação */
 
-let ultimaRodando = null;
+let ultimaSituacao = null;
 function desenharOperacao() {
   const op = estado.op;
   const ativa = rodando();
   $("mapear").disabled = ativa;
-  if (ultimaRodando !== ativa) {
-    ultimaRodando = ativa;
-    if (estado.listas[estado.tela]) desenharLista(); // liga ou desliga os botões de ação
+  // Muda ao começar ou terminar um lote e quando a trava vence: liga ou desliga os botões.
+  const situacao = `${ativa}|${bloqueadoAte()}|${travado()}`;
+  if (ultimaSituacao !== situacao) {
+    ultimaSituacao = situacao;
+    desenharTrava();
+    if (estado.listas[estado.tela]) desenharLista();
   }
 
   $("operacao").hidden = !op || (!ativa && localStorage.opFechada === op.id);
@@ -596,12 +779,16 @@ function desenharOperacao() {
 
   $("operacao").dataset.estado = op.estado;
   $("op-titulo").textContent =
-    op.tipo === "mapear" ? "Mapeamento" : `${ACOES[op.acao].rotulo} — ${feitos} de ${itens.length}`;
+    op.tipo === "mapear" ? (op.estado === "concluida" ? "Mapeamento completo" : "Mapeamento") : `${ACOES[op.acao].rotulo} — ${numero(feitos)} de ${numero(itens.length)}`;
 
-  let detalhe = op.mensagem;
+  let detalhe = op.mensagem.replace(/^(Mapeamento completo|Lote (concluído|interrompido|parado)): /, "").replace(" (feedback_required)", "");
+  detalhe = detalhe.charAt(0).toUpperCase() + detalhe.slice(1);
   if (ativa && op.tipo === "agir") {
     const espera = op.proximaEm ? Math.ceil((op.proximaEm - Date.now()) / 1000) : 0;
-    if (espera > 0) detalhe = `Próxima em ${espera} s`;
+    if (op.espera && espera > 0) {
+      const formato = op.proximaEm - Date.now() < 12 * 3600000 ? soHora : dataHora;
+      detalhe = `Limite por ${op.espera} atingido. Continua às ${formato.format(op.proximaEm)}`;
+    } else if (espera > 0) detalhe = `Próxima em ${espera} s`;
     else detalhe = atual ? `@${atual.username}` : "Preparando…";
   }
   if ($("op-detalhe").textContent !== detalhe) $("op-detalhe").textContent = detalhe;
@@ -612,16 +799,21 @@ function desenharOperacao() {
   $("op-parar").hidden = !ativa;
   $("op-fechar").hidden = ativa;
   $("op-retomar").hidden = ativa || !restantes || Boolean(estado.importado);
-  $("op-retomar").textContent = `Retomar ${restantes}`;
+  $("op-retomar").disabled = travado();
+  $("op-retomar").textContent = `Retomar ${numero(restantes)}`;
 }
 
 function retomar() {
   const { acao, conta, itens } = estado.op;
+  const conhecidas = new Map([...estado.pendentes, ...estado.pessoas.values()].map((p) => [p.username, p]));
   // Quem foi protegido depois do início do lote sai da fila.
   const alvos = itens
     .filter((i) => i.estado === "pendente" || i.estado === "rodando")
-    .filter((i) => acao === "follow" || !protegido(i))
-    .map(({ estado: _estado, nota: _nota, ...pessoa }) => pessoa);
+    .filter((i) => acao === "follow" || acao === "cancelRequest" || !protegido(i))
+    .map(({ id, username }) => {
+      const { nome, foto: url, privada, verificada } = conhecidas.get(username) ?? {};
+      return { id, username, nome, foto: url, privada, verificada };
+    });
   return enviar({ tipo: "agir", acao, alvos, conta });
 }
 
@@ -677,7 +869,10 @@ function ligarEventos() {
     desenharLista();
   };
   $("busca").addEventListener("input", filtro("busca"));
-  montarFiltros();
+  $("filtro").addEventListener("change", ({ target }) => {
+    if (target.value) definirFiltros(adicionarFiltro(estado.filtros.ativos, target.value));
+    target.value = "";
+  });
   $("ordem").addEventListener("change", filtro("ordem"));
 
   $("todos").addEventListener("change", (evento) => {
@@ -696,6 +891,18 @@ function ligarEventos() {
   ).observe($("sentinela"));
 
   $("mapear").addEventListener("click", async () => {
+    const restam = restantesNaFila();
+    if (
+      restam &&
+      !(await confirmar({
+        titulo: "Descartar a fila interrompida?",
+        texto: `${restam === 1 ? "Ainda resta" : "Ainda restam"} ${plural(restam, "conta", "contas")} nela. Para continuar de onde parou, cancele e clique em Retomar.`,
+        rotulo: "Descartar e mapear",
+        classe: "principal",
+      }))
+    ) {
+      return;
+    }
     $("mapear").disabled = true;
     estado.importado = null;
     recalcular();
@@ -725,40 +932,115 @@ function ligarEventos() {
   });
 
   $("exportar").addEventListener("click", () => {
-    const url = URL.createObjectURL(new Blob([gerarCsv(estado.visiveis)], { type: "text/csv" }));
-    const link = criar("a");
-    link.href = url;
-    link.download = `${estado.tela}-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    const texto =
+      estado.tela === "feitas"
+        ? gerarCsvFeitas(
+            estado.visiveis.map((p) => ({ ...p, titulo: tituloFeita(p), data: dataHora.format(p.em) }))
+          )
+        : gerarCsv(estado.visiveis);
+    baixar(texto, "text/csv", `${estado.tela}-${hoje()}.csv`);
   });
+  ligarArquivos();
 
   ligarAjustes();
   ligarLimpeza();
 }
 
-/** A caixa só adiciona: ao escolher, o filtro vira etiqueta e ela volta ao início. */
-function montarFiltros() {
-  const caixa = $("filtro");
+const hoje = () => new Date().toISOString().slice(0, 10);
+
+function baixar(texto, tipo, nome) {
+  const url = URL.createObjectURL(new Blob([texto], { type: tipo }));
+  const link = criar("a");
+  link.href = url;
+  link.download = nome;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+/** Backup dos protegidos e importação das solicitações pendentes. */
+function ligarArquivos() {
+  $("p-exportar").addEventListener("click", () =>
+    baixar(gerarBackup(estado.protegidos), "application/json", `protegidos-${hoje()}.json`)
+  );
+  aoEscolher("p-importar", "p-arquivo", async (texto) => {
+    const novos = lerBackup(texto);
+    const total = Object.keys(novos).filter((chave) => !estado.protegidos[chave]).length;
+    await ponte.gravar({ protegidos: { ...novos, ...estado.protegidos } });
+    avisar(total ? `${plural(total, "conta protegida", "contas protegidas")} a mais.` : "Todas as contas do backup já estavam protegidas.");
+  });
+  aoEscolher("s-importar", "s-arquivo", async (texto) => {
+    const lidas = lerPendentes(texto);
+    const conhecidas = new Set(estado.pendentes.map((p) => p.username.toLowerCase()));
+    const novas = lidas.filter((p) => !conhecidas.has(p.username));
+    await ponte.gravar({
+      [`pendentes:${estado.snapshot.conta}`]: [...estado.pendentes, ...novas],
+    });
+    avisar(`${plural(novas.length, "solicitação importada", "solicitações importadas")}. Quem você já segue não aparece na lista.`);
+  });
+}
+
+function aoEscolher(botao, campo, tratar) {
+  $(botao).addEventListener("click", () => $(campo).click());
+  $(campo).addEventListener("change", async (evento) => {
+    const [arquivo] = evento.target.files;
+    if (!arquivo) return;
+    const texto = await arquivo.text();
+    evento.target.value = "";
+    try {
+      await tratar(texto);
+    } catch (error) {
+      avisar(error.message);
+    }
+  });
+}
+
+/** A ordem escolhida vale em todas as listas que a oferecem; nas outras, a padrão. */
+function ordemAtual() {
+  const ordens = ordensDe(estado.tela, Boolean(estado.importado));
+  return ordens.includes(estado.filtros.ordem) ? estado.filtros.ordem : ordens[0];
+}
+
+let ferramentasDe = null;
+
+/**
+ * Oferece os filtros e as ordens da lista aberta. Só refaz ao trocar de lista:
+ * durante uma fila a tela se redesenha a cada conta, e isso fecharia o menu.
+ */
+function prepararFerramentas() {
+  const importado = Boolean(estado.importado);
+  const atual = `${estado.tela}|${importado}`;
+  if (atual === ferramentasDe) return;
+  ferramentasDe = atual;
+
+  const ids = filtrosDe(estado.tela, importado);
+  // A caixa só adiciona: ao escolher, o filtro vira etiqueta e ela volta ao início.
   const inicio = criar("option", "", "Adicionar filtro");
   inicio.value = "";
-  caixa.append(inicio);
   const grupos = new Map();
-  for (const [id, { rotulo, grupo }] of Object.entries(FILTROS)) {
+  for (const id of ids) {
+    const { rotulo, grupo } = FILTROS[id];
     if (!grupos.has(grupo)) {
       const el = criar("optgroup");
       el.label = grupo;
       grupos.set(grupo, el);
-      caixa.append(el);
     }
     const opcao = criar("option", "", rotulo);
     opcao.value = id;
     grupos.get(grupo).append(opcao);
   }
-  caixa.addEventListener("change", () => {
-    if (caixa.value) definirFiltros(adicionarFiltro(estado.filtros.ativos, caixa.value));
-    caixa.value = "";
-  });
+  $("filtro").replaceChildren(inicio, ...grupos.values());
+  $("filtro").hidden = !ids.length;
+  estado.filtros.ativos = estado.filtros.ativos.filter((id) => ids.includes(id));
+  desenharEtiquetas();
+
+  $("ordem").replaceChildren(
+    ...ordensDe(estado.tela, importado).map((id) => {
+      const opcao = criar("option", "", ORDENS[id]);
+      opcao.value = id;
+      return opcao;
+    })
+  );
+  $("ordem").value = ordemAtual();
 }
 
 function definirFiltros(ativos) {
@@ -799,23 +1081,66 @@ function desenharEtiquetas() {
   $("etiquetas").replaceChildren(limpar, ...etiquetas);
 }
 
+const camposRitmo = () => [...document.querySelectorAll("[data-ritmo]")];
+
+function preencherRitmo(ritmo) {
+  for (const campo of camposRitmo()) campo.value = ritmo[campo.dataset.ritmo];
+  desenharRitmo();
+}
+
+const lerRitmo = () => Object.fromEntries(camposRitmo().map((c) => [c.dataset.ritmo, c.value]));
+
+/** Mostra o efeito do que está nos campos, antes de salvar. */
+function desenharRitmo() {
+  const modo = $("ajustes").querySelector('[name="modo"]:checked').value;
+  const livre = limparRitmo(lerRitmo());
+  for (const botao of $("sugestoes").children) {
+    const valores = SUGESTOES[botao.textContent];
+    botao.setAttribute("aria-pressed", Object.keys(valores).every((campo) => valores[campo] === livre[campo]));
+  }
+  const ritmo = ritmoDe({ modo, livre });
+  $("quanto-tempos").replaceChildren(
+    ...[20, 100, 500].map((total) => {
+      const caixa = criar("span");
+      const duracao = textoDuracao(previsao(total, ritmo)).replace("cerca de ", "");
+      caixa.append(criar("small", "", `${total} contas`), criar("b", "", duracao));
+      return caixa;
+    })
+  );
+  $("quanto-texto").textContent = explicarRitmo(ritmo);
+}
+
 function ligarAjustes() {
+  $("a-cancelar").addEventListener("click", () => $("ajustes").close("nao"));
+  $("sugestoes").append(
+    ...Object.entries(SUGESTOES).map(([nome, ritmo]) => {
+      const botao = criar("button", "botao pequeno", nome);
+      botao.type = "button";
+      botao.addEventListener("click", () => preencherRitmo(ritmo));
+      return botao;
+    })
+  );
+  $("ajustes").querySelector(".modos").addEventListener("input", desenharRitmo);
+  $("trava-ajustes").addEventListener("click", () => $("abrir-ajustes").click());
   const dialogo = $("ajustes");
   $("abrir-ajustes").addEventListener("click", () => {
-    const { limite, tema, docIds } = estado.ajustes;
+    const { modo, livre, tema, docIds } = estado.ajustes;
     void mostrarReceitas();
-    $("a-limite").value = limite;
+    dialogo.querySelector(`[name="modo"][value="${modo}"]`).checked = true;
+    preencherRitmo(livre);
     $("a-tema").value = tema;
     $("a-doc-unfollow").value = docIds.unfollow ?? "";
     $("a-doc-follow").value = docIds.follow ?? "";
     dialogo.returnValue = "nao";
     dialogo.showModal();
+    dialogo.querySelector('[name="modo"]:checked').focus();
   });
   dialogo.addEventListener("close", () => {
     if (dialogo.returnValue !== "salvar") return;
     void ponte.gravar({
       ajustes: {
-        limite: Math.max(0, Math.floor(Number($("a-limite").value) || 0)),
+        modo: dialogo.querySelector('[name="modo"]:checked').value,
+        livre: limparRitmo(lerRitmo()),
         tema: $("a-tema").value,
         docIds: {
           unfollow: $("a-doc-unfollow").value.trim(),
@@ -850,6 +1175,7 @@ function ligarAjustes() {
 async function mostrarReceitas() {
   const { receitas = {} } = await ponte.ler("receitas");
   $("a-receitas").textContent = Object.entries(ACOES)
+    .filter(([acao]) => acao !== "cancelRequest") // usa o mesmo pedido de deixar de seguir
     .map(([acao, { rotulo }]) => {
       const receita = receitas[acao];
       return `${rotulo.toLowerCase()} (${receita ? dataCurta.format(receita.em) : "ainda não"})`;
@@ -898,10 +1224,10 @@ function ligarLimpeza() {
 function limparTela() {
   estado.importado = null;
   estado.selecao.clear();
-  Object.assign(estado.filtros, { busca: "", ativos: [], ordem: "original" });
+  Object.assign(estado.filtros, { busca: "", ativos: [], ordem: null });
   $("busca").value = "";
   desenharEtiquetas();
-  $("ordem").value = "original";
+  ferramentasDe = null;
   for (const pedido of fotos.values()) pedido.then(URL.revokeObjectURL, () => {});
   fotos.clear();
   fecharAviso();
