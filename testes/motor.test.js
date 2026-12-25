@@ -501,3 +501,38 @@ test("ações aceitas e não aplicadas indicam um possível bloqueio silencioso"
   assert.match(dados.op.mensagem, /silencioso.*48 horas/);
   assert.equal(dados.op.itens[2].estado, "pendente");
 });
+
+// O que o Instagram responde quando recusa a consulta, mas ainda aceita as ações.
+const RECUSA = { message: "feedback_required", feedback_title: "Tente novamente mais tarde", spam: true, status: "fail" };
+
+test("consulta recusada com feedback_required não é bloqueio: a ação segue", async () => {
+  for (const status of [400, 200]) {
+    for (const [acao, lista] of [["removeFollower", "seguidores"], ["unfollow", "seguindo"]]) {
+      const mundo = instagramFalso({ seguindo: faixa(10, 14), seguidores: faixa(10, 14) });
+      mundo.regras.antes = (caminho) => caminho.includes("/friendships/show/") && { status, corpo: RECUSA };
+      const { dados, rodar } = motorNovo(mundo);
+      await rodar({ tipo: "agir", acao, conta: "1", alvos: [alvo(10), alvo(11)], config: { travar: true } });
+      assert.deepEqual(dados.op.itens.map((i) => i.estado), ["ok", "ok"], `${acao} ${status}`);
+      assert.deepEqual(mundo[lista].map((u) => u.pk), ["12", "13"]);
+      assert.equal(dados["bloqueio:1"], undefined);
+    }
+  }
+});
+
+test("bloqueio da própria ação continua parando, e o registro mostra a resposta", async () => {
+  const mundo = instagramFalso({ seguidores: faixa(10, 14) });
+  mundo.regras.antes = (caminho, init) =>
+    (init.method === "POST" || caminho.includes("/friendships/show/")) && { status: 400, corpo: RECUSA };
+  const { dados, rodar } = motorNovo(mundo);
+  await rodar({ tipo: "agir", acao: "removeFollower", conta: "1", alvos: [alvo(10), alvo(11)] });
+  assert.deepEqual(dados.op.itens.map((i) => i.estado), ["falhou", "pendente"]);
+  assert.equal(dados["bloqueio:1"].acao, "removeFollower");
+  assert.ok(dados.log.some((l) => l.texto.includes("HTTP 400 — Tente novamente mais tarde")));
+});
+
+test("bloqueio anotado pela versão antiga, sem a ação, não trava", async () => {
+  const mundo = instagramFalso({ seguindo: faixa(10, 14) });
+  const { dados, rodar } = motorNovo(mundo, { "bloqueio:1": { em: Date.now(), motivo: "x" } });
+  await rodar({ tipo: "agir", acao: "unfollow", conta: "1", alvos: [alvo(10)], config: { travar: true } });
+  assert.equal(dados.op.itens[0].estado, "ok");
+});

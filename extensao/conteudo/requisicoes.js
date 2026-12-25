@@ -154,8 +154,13 @@
       /* resposta sem corpo JSON */
     }
 
-    // Antes de tudo: o bloqueio pode vir com outro título e até com código 200.
-    if (bloqueado(body)) throw httpError("BLOQUEIO", response.status, "feedback_required");
+    // O bloqueio pode vir com outro título e até com código 200. Só vale para ações: o
+    // Instagram responde o mesmo ao recusar uma consulta, e ainda assim aceita agir.
+    if (bloqueado(body)) {
+      const titulo = body?.feedback_title || "feedback_required";
+      if (options.method === "POST") throw httpError("BLOQUEIO", response.status, titulo);
+      throw httpError(`HTTP ${response.status} — ${titulo}`, response.status, titulo);
+    }
 
     // O GraphQL devolve 200 mesmo quando recusa a mutação.
     if (response.ok && Array.isArray(body?.errors) && body.errors.length) {

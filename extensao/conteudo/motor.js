@@ -333,7 +333,8 @@
 
     if (cfg.travar) {
       const bloqueio = await ler(`bloqueio:${op.conta}`);
-      const libera = bloqueio ? bloqueio.em + 48 * HORA : 0;
+      // Sem a ação, foi anotado pela 2.0.0, que confundia consulta recusada com bloqueio.
+      const libera = bloqueio?.acao ? bloqueio.em + 48 * HORA : 0;
       if (libera > Date.now()) {
         const texto = `O Instagram bloqueou ações nesta conta. No modo cuidadoso, elas voltam em ${new Date(libera).toLocaleString("pt-BR")}.`;
         registrar(texto, "aviso");
@@ -393,7 +394,8 @@
         if (IG.isFatal(error)) {
           await anotarAcao(acao, item);
           if (error.message !== "SESSAO") {
-            await gravar({ [`bloqueio:${op.conta}`]: { em: Date.now(), motivo: item.nota } });
+            registrar(`${prefixo}: resposta do Instagram → HTTP ${error.status} — ${error.detail ?? ""}`, "erro");
+            await gravar({ [`bloqueio:${op.conta}`]: { em: Date.now(), acao, motivo: item.nota } });
           }
           encerrar("erro", `Lote parado: ${item.nota}`);
           return;

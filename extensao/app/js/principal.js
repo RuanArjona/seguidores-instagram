@@ -257,7 +257,7 @@ const protegido = (p) => Boolean(estado.protegidos[chaveDe(p)]);
 const rodando = () => estado.op?.estado === "rodando";
 /** Até quando vale o bloqueio recente, ou 0. Só trava as ações no modo cuidadoso. */
 const bloqueadoAte = () => {
-  const ate = estado.bloqueio ? estado.bloqueio.em + TRAVA : 0;
+  const ate = estado.bloqueio?.acao ? estado.bloqueio.em + TRAVA : 0;
   return ate > Date.now() ? ate : 0;
 };
 const travado = () => estado.ajustes.modo !== "livre" && bloqueadoAte() > 0;
